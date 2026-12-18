@@ -13,9 +13,10 @@ use crate::movepicker::{ContKey, MoveHeuristics, MovePicker};
 use crate::params::{
     ASP_INITIAL_DELTA, ASP_MAX_DELTA, ASP_MIN_DEPTH, ASP_THREAD_MOD, ASP_THREAD_STEP,
     CAPTURES_TRIED_CAP, CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY,
-    IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_MIN_DEPTH,
-    LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION,
-    NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
+    IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_HIST_DIVISOR,
+    LMR_MIN_DEPTH, LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION,
+    NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, PROBCUT_MARGIN, PROBCUT_MIN_DEPTH,
+    QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
     RAZOR_MARGIN, RAZOR_MAX_DEPTH, RFP_IMPROVING_BONUS, RFP_MARGIN, RFP_MAX_DEPTH, SCORE_NONE, SEE_CAPTURE_MARGIN,
     SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SE_BETA_MUL, SE_DEPTH_MARGIN, SE_MIN_DEPTH,
     SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT, TIME_CHECK_MASK,
@@ -410,6 +411,7 @@ impl SearchWorker {
         node_counters: &[AlignedAtomicU64],
         move_idx: usize,
         is_quiet: bool,
+        quiet_hist: i32,
         already_gives_check: bool,
         is_pv: bool,
         in_check: bool,
@@ -444,12 +446,14 @@ impl SearchWorker {
                 && !already_gives_check
                 && !board.in_check()
             {
-                let mut r = self.lmr_table[(depth as usize).min(63)][(move_idx + 1).min(63)];
+                let mut r = self.lmr_table[(depth as usize).min(63)][(move_idx + 1).min(63)] as i32;
                 if is_pv && r > 1 {
                     r -= 1;
                 } else if !is_pv && !improving {
-                    r = r.saturating_add(1);
+                    r += 1;
                 }
+                r -= quiet_hist / LMR_HIST_DIVISOR;
+                let r = r.max(0) as u8;
                 let new_depth = child_depth.saturating_sub(r).max(1);
                 let mut s = -self.negamax(
                     board,
@@ -679,6 +683,72 @@ impl SearchWorker {
                     };
                 }
             }
+
+            // ProbCut
+            if depth >= PROBCUT_MIN_DEPTH && beta.abs() < MATE_THRESHOLD {
+                let pc_beta = (beta + PROBCUT_MARGIN).min(MATE_THRESHOLD - 1);
+                let pc_depth = depth - 4;
+                if !(tt_hit
+                    && tt_depth >= depth - 3
+                    && tt_raw_score < pc_beta
+                    && tt_flag != TTFlag::Beta)
+                {
+                    let pc_see_threshold =
+                        (pc_beta - static_eval.unwrap_or_else(|| unreachable!())).max(1);
+                    let mut pc_list = MoveList::new();
+                    generate_noisy_moves(board, &mut pc_list);
+                    let pc_count = pc_list.len();
+                    let mut pc_scores = [0i32; MAX_MOVES];
+                    MoveHeuristics::score_qsearch_moves(board, &pc_list, &mut pc_scores, tt_move);
+                    let pc_slice = pc_list.as_mut_slice();
+
+                    for i in 0..pc_count {
+                        let mv = MoveHeuristics::pick_next_move(pc_slice, &mut pc_scores, i);
+                        if !see_ge(board, mv, pc_see_threshold) {
+                            continue;
+                        }
+                        self.prev_move_stack[ply] = Some((
+                            board.mailbox[mv.from() as usize] as usize,
+                            mv.to() as usize,
+                        ));
+                        board.make_move(mv);
+                        let mut score = -self.quiesce(
+                            board,
+                            tt,
+                            node_counters,
+                            -pc_beta,
+                            -pc_beta + 1,
+                            ply + 1,
+                            0,
+                            stop_flag,
+                            team_stop,
+                        );
+                        if !self.stopped && score >= pc_beta {
+                            score = -self.negamax(
+                                board,
+                                tt,
+                                node_counters,
+                                pc_depth,
+                                -pc_beta,
+                                -pc_beta + 1,
+                                ply + 1,
+                                true,
+                                stop_flag,
+                                team_stop,
+                            );
+                        }
+                        board.unmake_move(mv);
+
+                        if self.stopped {
+                            return 0;
+                        }
+                        if score >= pc_beta {
+                            tt.store(board.hash, depth - 3, score, TTFlag::Beta, mv, raw_eval, ply);
+                            return score;
+                        }
+                    }
+                }
+            }
         }
 
         let cont1 = if ply >= 1 {
@@ -799,6 +869,21 @@ impl SearchWorker {
                 }
             }
 
+            let quiet_hist = if is_quiet {
+                let from = mv.from() as usize;
+                let to = mv.to() as usize;
+                let piece = board.mailbox[from] as usize;
+                self.heuristics.quiet_history_score(
+                    board.side_to_move.index(),
+                    piece,
+                    from,
+                    to,
+                    cont1,
+                    cont2,
+                )
+            } else {
+                0
+            };
             self.prev_move_stack[ply] =
                 Some((board.mailbox[mv.from() as usize] as usize, mv.to() as usize));
             let already_gives_check = if want_lmp_fp || want_see_prune {
@@ -825,6 +910,7 @@ impl SearchWorker {
                 node_counters,
                 move_idx_for_search,
                 is_quiet,
+                quiet_hist,
                 already_gives_check,
                 is_pv,
                 in_check,
