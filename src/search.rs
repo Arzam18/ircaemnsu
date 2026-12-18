@@ -18,7 +18,8 @@ use crate::params::{
     NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, PROBCUT_MARGIN, PROBCUT_MIN_DEPTH,
     QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
     RAZOR_MARGIN, RAZOR_MAX_DEPTH, RFP_IMPROVING_BONUS, RFP_MARGIN, RFP_MAX_DEPTH, SCORE_NONE, SEE_CAPTURE_MARGIN,
-    SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SE_BETA_MUL, SE_DEPTH_MARGIN, SE_MIN_DEPTH,
+    SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SE_BETA_MUL, SE_DEPTH_MARGIN, SE_DOUBLE_MARGIN,
+    SE_DOUBLE_MAX, SE_MIN_DEPTH,
     SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT, TIME_CHECK_MASK,
     WINNING_MATE_STREAK_STOP, WORKER_STACK_SIZE,
 };
@@ -56,6 +57,7 @@ struct SearchWorker {
     eval_stack: [i32; MAX_SEARCH_PLY],
     prev_move_stack: [ContKey; MAX_SEARCH_PLY],
     excluded_move: [Move; MAX_SEARCH_PLY],
+    double_extensions: [u8; MAX_SEARCH_PLY],
     root_move_nodes: Vec<u64>,
 }
 
@@ -82,6 +84,7 @@ impl SearchWorker {
             eval_stack: [SCORE_NONE; MAX_SEARCH_PLY],
             prev_move_stack: [None; MAX_SEARCH_PLY],
             excluded_move: [Move::NULL; MAX_SEARCH_PLY],
+            double_extensions: [0; MAX_SEARCH_PLY],
             root_move_nodes: vec![0; 4096],
         }
     }
@@ -91,6 +94,7 @@ impl SearchWorker {
         self.eval_stack.fill(SCORE_NONE);
         self.prev_move_stack.fill(None);
         self.excluded_move.fill(Move::NULL);
+        self.double_extensions.fill(0);
         self.root_move_nodes.fill(0);
     }
 
@@ -429,14 +433,14 @@ impl SearchWorker {
         in_check: bool,
         improving: bool,
         depth: u8,
-        extension: u8,
+        extension: i8,
         alpha: i32,
         beta: i32,
         ply: usize,
         stop_flag: &AtomicBool,
         team_stop: &AtomicBool,
     ) -> i32 {
-        let child_depth = depth - 1 + extension;
+        let child_depth = ((depth as i32) - 1 + (extension as i32)).max(0) as u8;
         if move_idx == 0 {
             -self.negamax(
                 board,
@@ -622,6 +626,10 @@ impl SearchWorker {
                 let refined = Self::refine_eval_with_tt(se, tt_hit, tt_raw_score, tt_flag);
                 (Some(raw), Some(se), Some(refined), imp)
             };
+
+        if ply + 1 < MAX_SEARCH_PLY {
+            self.double_extensions[ply + 1] = self.double_extensions[ply];
+        }
 
         // Reverse Futility Pruning, Razoring & Null Move Pruning (non-PV, not in check)
         if !is_singular_search && !is_pv && !in_check && ply > 0 {
@@ -845,7 +853,7 @@ impl SearchWorker {
                     is_bad_capture && !see_ge(board, mv, see_capture_threshold)
                 };
 
-            let mut extension: u8 = 0;
+            let mut extension: i8 = 0;
             if ply > 0
                 && !in_check
                 && !is_singular_search
@@ -881,8 +889,16 @@ impl SearchWorker {
                 }
                 if s_score < s_beta {
                     extension = 1;
+                    if !is_pv
+                        && s_score < s_beta - SE_DOUBLE_MARGIN
+                        && self.double_extensions[ply] < SE_DOUBLE_MAX
+                    {
+                        extension = 2;
+                    }
                 } else if s_beta >= beta {
                     return s_beta;
+                } else if !is_pv && tt_raw_score >= beta {
+                    extension = -1;
                 }
             }
 
@@ -921,6 +937,10 @@ impl SearchWorker {
             } else {
                 current_move_idx
             };
+            if ply + 1 < MAX_SEARCH_PLY {
+                self.double_extensions[ply + 1] =
+                    self.double_extensions[ply].saturating_add(u8::from(extension == 2));
+            }
             let score = self.search_made_move(
                 board,
                 tt,
@@ -1190,6 +1210,7 @@ impl SearchWorker {
         self.eval_stack.fill(SCORE_NONE);
         self.prev_move_stack.fill(None);
         self.excluded_move.fill(Move::NULL);
+        self.double_extensions.fill(0);
         self.root_move_nodes.fill(0);
         board.reserve_nnue_capacity(MAX_SEARCH_PLY + NNUE_PLY_PADDING);
 
