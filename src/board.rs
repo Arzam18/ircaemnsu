@@ -41,6 +41,8 @@ pub struct UndoState {
     pub ep_square: u8,
     pub halfmove_clock: u16,
     pub hash: u64,
+    pub pawn_key: u64,
+    pub non_pawn_keys: [u64; 2],
 }
 
 #[derive(Clone)]
@@ -55,6 +57,8 @@ pub struct Board {
     pub halfmove_clock: u16,
     pub fullmove_number: u16,
     pub hash: u64,
+    pub pawn_key: u64,
+    pub non_pawn_keys: [u64; 2],
     pub history: [UndoState; MAX_GAME_PLY],
     pub history_ply: usize,
     pub acc_stack: Vec<Accumulator>,
@@ -88,6 +92,8 @@ impl Board {
             halfmove_clock: 0,
             fullmove_number: 1,
             hash: 0,
+            pawn_key: 0,
+            non_pawn_keys: [0; 2],
             history: [UndoState::default(); MAX_GAME_PLY],
             history_ply: 0,
             acc_stack,
@@ -151,6 +157,9 @@ impl Board {
         };
 
         board.hash = board.compute_hash();
+        let (pawn_key, non_pawn_keys) = board.compute_piece_keys();
+        board.pawn_key = pawn_key;
+        board.non_pawn_keys = non_pawn_keys;
         board.acc_stack[0] = Accumulator::from_pieces(&board.pieces);
         board.acc_meta[0] = AccMeta {
             dirty: DirtyPiece::None,
@@ -321,6 +330,24 @@ impl Board {
         h
     }
 
+    pub fn compute_piece_keys(&self) -> (u64, [u64; 2]) {
+        let mut pawn_key = 0u64;
+        let mut non_pawn_keys = [0u64; 2];
+        for sq in 0..64 {
+            let p = self.mailbox[sq];
+            if p != NO_PIECE {
+                let z = ZOBRIST.pieces[p as usize][sq];
+                if p == Piece::WhitePawn as u8 || p == Piece::BlackPawn as u8 {
+                    pawn_key ^= z;
+                } else {
+                    let color_idx = if p < 6 { 0 } else { 1 };
+                    non_pawn_keys[color_idx] ^= z;
+                }
+            }
+        }
+        (pawn_key, non_pawn_keys)
+    }
+
     pub fn print_ascii(&self) {
         println!("{}", self);
     }
@@ -377,7 +404,13 @@ impl Board {
         self.all_occupied |= bit;
         self.mailbox[sq] = piece;
         if UPDATE_HASH {
-            self.hash ^= ZOBRIST.pieces[piece as usize][sq];
+            let z = ZOBRIST.pieces[piece as usize][sq];
+            self.hash ^= z;
+            if piece == Piece::WhitePawn as u8 || piece == Piece::BlackPawn as u8 {
+                self.pawn_key ^= z;
+            } else {
+                self.non_pawn_keys[color_idx] ^= z;
+            }
         }
     }
 
@@ -390,7 +423,13 @@ impl Board {
         self.all_occupied ^= bit;
         self.mailbox[sq] = NO_PIECE;
         if UPDATE_HASH {
-            self.hash ^= ZOBRIST.pieces[piece as usize][sq];
+            let z = ZOBRIST.pieces[piece as usize][sq];
+            self.hash ^= z;
+            if piece == Piece::WhitePawn as u8 || piece == Piece::BlackPawn as u8 {
+                self.pawn_key ^= z;
+            } else {
+                self.non_pawn_keys[color_idx] ^= z;
+            }
         }
     }
 
@@ -404,7 +443,13 @@ impl Board {
         self.mailbox[from] = NO_PIECE;
         self.mailbox[to] = piece;
         if UPDATE_HASH {
-            self.hash ^= ZOBRIST.pieces[piece as usize][from] ^ ZOBRIST.pieces[piece as usize][to];
+            let z = ZOBRIST.pieces[piece as usize][from] ^ ZOBRIST.pieces[piece as usize][to];
+            self.hash ^= z;
+            if piece == Piece::WhitePawn as u8 || piece == Piece::BlackPawn as u8 {
+                self.pawn_key ^= z;
+            } else {
+                self.non_pawn_keys[color_idx] ^= z;
+            }
         }
     }
 
@@ -416,6 +461,8 @@ impl Board {
             ep_square: self.ep_square,
             halfmove_clock: self.halfmove_clock,
             hash: self.hash,
+            pawn_key: self.pawn_key,
+            non_pawn_keys: self.non_pawn_keys,
         };
         self.history_ply += 1;
     }
@@ -615,6 +662,8 @@ impl Board {
         self.ep_square = undo.ep_square;
         self.halfmove_clock = undo.halfmove_clock;
         self.hash = undo.hash;
+        self.pawn_key = undo.pawn_key;
+        self.non_pawn_keys = undo.non_pawn_keys;
     }
 
     #[inline]
@@ -718,6 +767,13 @@ impl Board {
                 self.compute_hash()
             ));
         }
+        let (expected_pawn_key, expected_non_pawn_keys) = self.compute_piece_keys();
+        if self.pawn_key != expected_pawn_key {
+            return Err("pawn_key mismatch".into());
+        }
+        if self.non_pawn_keys != expected_non_pawn_keys {
+            return Err("non_pawn_keys mismatch".into());
+        }
         if self.all_occupied != 0 && self.acc_meta[self.acc_ply].computed {
             let expected_acc = Accumulator::from_pieces(&self.pieces);
             if self.acc_stack[self.acc_ply] != expected_acc {
@@ -757,5 +813,52 @@ impl fmt::Display for Board {
             self.hash
         )?;
         write!(f, "FEN: {}", self.to_fen())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::movegen::generate_moves;
+    use crate::types::MoveList;
+    use crate::{bitboard, nnue};
+
+    fn walk_verify_piece_keys(board: &mut Board, depth: u8) {
+        let (exp_pawn, exp_np) = board.compute_piece_keys();
+        assert_eq!(board.pawn_key, exp_pawn, "pawn_key mismatch at {}", board.to_fen());
+        assert_eq!(
+            board.non_pawn_keys, exp_np,
+            "non_pawn_keys mismatch at {}",
+            board.to_fen()
+        );
+        if depth == 0 {
+            return;
+        }
+        let mut list = MoveList::new();
+        generate_moves(board, &mut list);
+        for &mv in list.as_slice() {
+            let saved_pawn = board.pawn_key;
+            let saved_np = board.non_pawn_keys;
+            board.make_move(mv);
+            walk_verify_piece_keys(board, depth - 1);
+            board.unmake_move(mv);
+            assert_eq!(board.pawn_key, saved_pawn);
+            assert_eq!(board.non_pawn_keys, saved_np);
+        }
+    }
+
+    #[test]
+    fn incremental_pawn_and_non_pawn_keys_across_special_moves() {
+        bitboard::init();
+        nnue::init();
+        let fens = [
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3",
+            "r3k2r/pP1pqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPB1PPP/R3K2R w KQkq - 0 1",
+        ];
+        for fen in fens {
+            let mut board = Board::from_fen(fen).expect("valid fen");
+            walk_verify_piece_keys(&mut board, 3);
+        }
     }
 }

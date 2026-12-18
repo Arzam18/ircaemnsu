@@ -207,7 +207,8 @@ impl SearchWorker {
         self.bump_node_counter(node_counters);
 
         if ply >= MAX_SEARCH_PLY - 1 || q_ply >= QSEARCH_MAX_PLY {
-            return evaluate(board);
+            let raw = evaluate(board);
+            return self.heuristics.correct_eval(board, raw);
         }
 
         let is_pv = beta - alpha > 1;
@@ -221,7 +222,8 @@ impl SearchWorker {
         let orig_alpha = alpha;
         let mut best_score = -INF;
         if !in_check {
-            let stand_pat = evaluate(board);
+            let raw_eval = evaluate(board);
+            let stand_pat = self.heuristics.correct_eval(board, raw_eval);
             if stand_pat >= beta {
                 tt.store(board.hash, 0, stand_pat, TTFlag::Beta, Move::NULL, ply);
                 return beta;
@@ -472,7 +474,8 @@ impl SearchWorker {
             self.eval_stack[ply] = SCORE_NONE;
             (None, false)
         } else {
-            let se = evaluate(board);
+            let raw_eval = evaluate(board);
+            let se = self.heuristics.correct_eval(board, raw_eval);
             self.eval_stack[ply] = se;
             let imp = if ply >= 2 && self.eval_stack[ply - 2] != SCORE_NONE {
                 se > self.eval_stack[ply - 2]
@@ -719,6 +722,25 @@ impl SearchWorker {
             TTFlag::Alpha
         };
         tt.store(board.hash, depth, best_score, flag, best_move, ply);
+
+        if !in_check && best_score.abs() < MATE_THRESHOLD {
+            let se = static_eval.unwrap_or_else(|| unreachable!());
+            if se.abs() < MATE_THRESHOLD
+                && (best_move == Move::NULL
+                    || (!best_move.is_capture() && !best_move.is_promotion()))
+            {
+                let bound_ok = match flag {
+                    TTFlag::Exact => true,
+                    TTFlag::Beta => best_score > se,
+                    TTFlag::Alpha => best_score < se,
+                    TTFlag::None => false,
+                };
+                if bound_ok {
+                    self.heuristics
+                        .update_corr_history(board, se, best_score, depth);
+                }
+            }
+        }
 
         best_score
     }

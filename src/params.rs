@@ -63,6 +63,10 @@ pub(crate) const KILLER_2_SCORE: i32 = 49_000;
 pub const MAX_HISTORY: i32 = 16_384;
 pub(crate) const HISTORY_BONUS_MULT: i32 = 16;
 pub(crate) const HISTORY_BONUS_MAX: i32 = 1_600;
+pub const CORR_HIST_SIZE: usize = 16_384;
+pub const CORR_HIST_MASK: usize = CORR_HIST_SIZE - 1;
+pub const CORR_HIST_GRAIN: i32 = 256;
+pub const CORR_HIST_MAX: i32 = 16_384;
 
 // === Time Management ===
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 80;
