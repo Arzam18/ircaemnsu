@@ -2,9 +2,10 @@
 
 use crate::params::{
     HARD_LIMIT_MULT, INC_MOVES_DIVISOR, INC_WEIGHT_DEN, INC_WEIGHT_NUM, LOW_TIME_HARD_DIV,
-    LOW_TIME_THRESHOLD_MS, MOVETIME_OVERHEAD_MS, NORMAL_TIME_HARD_DIV, NO_INC_MOVES_DIVISOR,
-    SCORE_DROP_EXT_DEN, SCORE_DROP_EXT_NUM, SCORE_DROP_PANIC_CP, SOFT_LIMIT_PCT,
-    STABILITY_MIN_COUNT, STABILITY_MIN_DEPTH, STABILITY_SCALE_PCT,
+    LOW_TIME_THRESHOLD_MS, MOVETIME_OVERHEAD_MS, NODE_TM_BASE, NODE_TM_MAX_SCALE,
+    NODE_TM_MIN_DEPTH, NODE_TM_MIN_SCALE, NODE_TM_MULT, NORMAL_TIME_HARD_DIV,
+    NO_INC_MOVES_DIVISOR, SCORE_DROP_EXT_DEN, SCORE_DROP_EXT_NUM, SCORE_DROP_PANIC_CP,
+    SOFT_LIMIT_PCT, STABILITY_MIN_COUNT, STABILITY_MIN_DEPTH, STABILITY_SCALE_PCT,
 };
 pub use crate::params::{DEFAULT_MOVE_OVERHEAD_MS, MAX_MOVE_OVERHEAD_MS};
 use crate::types::Color;
@@ -68,20 +69,31 @@ impl SearchLimits {
 }
 
 #[inline]
+pub fn compute_node_tm_scale(depth: u8, best_move_nodes: u64, total_nodes: u64) -> f64 {
+    if depth < NODE_TM_MIN_DEPTH || total_nodes == 0 {
+        return 1.0;
+    }
+    let best_frac = (best_move_nodes as f64) / (total_nodes as f64);
+    ((NODE_TM_BASE - best_frac) * NODE_TM_MULT).clamp(NODE_TM_MIN_SCALE, NODE_TM_MAX_SCALE)
+}
+
+#[inline]
 pub fn compute_effective_soft_limit(
     base_soft_ms: u128,
     hard_limit_ms: Option<u128>,
     depth: u8,
     stable_count: u8,
     score_drop: i32,
+    node_tm_scale: f64,
 ) -> u128 {
-    let mut eff = if score_drop >= SCORE_DROP_PANIC_CP {
+    let base_eff = if score_drop >= SCORE_DROP_PANIC_CP {
         (base_soft_ms * SCORE_DROP_EXT_NUM) / SCORE_DROP_EXT_DEN
     } else if depth >= STABILITY_MIN_DEPTH && stable_count >= STABILITY_MIN_COUNT {
         (base_soft_ms * STABILITY_SCALE_PCT) / 100
     } else {
         base_soft_ms
     };
+    let mut eff = ((base_eff as f64) * node_tm_scale).round() as u128;
     if let Some(hard_ms) = hard_limit_ms {
         eff = eff.min(hard_ms);
     }

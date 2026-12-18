@@ -23,7 +23,7 @@ use crate::params::{
 };
 pub use crate::params::{MAX_SEARCH_PLY, MAX_THREADS};
 use crate::see::see_ge;
-use crate::time::compute_effective_soft_limit;
+use crate::time::{compute_effective_soft_limit, compute_node_tm_scale};
 pub use crate::time::{SearchLimits, DEFAULT_MOVE_OVERHEAD_MS, MAX_MOVE_OVERHEAD_MS};
 use crate::tt::{TTFlag, TranspositionTable, DEFAULT_TT_MB, INF, MATE_SCORE, MATE_THRESHOLD};
 use crate::types::{Move, MoveList, MAX_MOVES};
@@ -55,6 +55,7 @@ struct SearchWorker {
     eval_stack: [i32; MAX_SEARCH_PLY],
     prev_move_stack: [ContKey; MAX_SEARCH_PLY],
     excluded_move: [Move; MAX_SEARCH_PLY],
+    root_move_nodes: Vec<u64>,
 }
 
 impl SearchWorker {
@@ -80,6 +81,7 @@ impl SearchWorker {
             eval_stack: [SCORE_NONE; MAX_SEARCH_PLY],
             prev_move_stack: [None; MAX_SEARCH_PLY],
             excluded_move: [Move::NULL; MAX_SEARCH_PLY],
+            root_move_nodes: vec![0; 4096],
         }
     }
 
@@ -88,6 +90,7 @@ impl SearchWorker {
         self.eval_stack.fill(SCORE_NONE);
         self.prev_move_stack.fill(None);
         self.excluded_move.fill(Move::NULL);
+        self.root_move_nodes.fill(0);
     }
 
     #[inline(always)]
@@ -729,6 +732,7 @@ impl SearchWorker {
                 false
             };
 
+            let nodes_before = if ply == 0 { self.nodes } else { 0 };
             let move_idx_for_search = if is_singular_search { moves_searched } else { i };
             let score = self.search_made_move(
                 board,
@@ -749,6 +753,10 @@ impl SearchWorker {
                 team_stop,
             );
             board.unmake_move(mv);
+            if ply == 0 {
+                let idx = ((mv.from() as usize) << 6) | (mv.to() as usize);
+                self.root_move_nodes[idx] += self.nodes - nodes_before;
+            }
 
             if self.stopped {
                 return 0;
@@ -944,12 +952,14 @@ impl SearchWorker {
     }
 
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     fn should_stop_after_iteration(
         &self,
         is_timed_game: bool,
         depth: u8,
         stable_count: u8,
         score_drop: i32,
+        node_tm_scale: f64,
         winning_mate_streak: u8,
     ) -> bool {
         if self.nodes >= self.max_nodes {
@@ -963,6 +973,7 @@ impl SearchWorker {
                     depth,
                     stable_count,
                     score_drop,
+                    node_tm_scale,
                 );
                 if self.start_time.elapsed().as_millis()
                     >= (effective_soft * SOFT_LIMIT_STOP_PCT) / 100
@@ -1001,6 +1012,7 @@ impl SearchWorker {
         self.eval_stack.fill(SCORE_NONE);
         self.prev_move_stack.fill(None);
         self.excluded_move.fill(Move::NULL);
+        self.root_move_nodes.fill(0);
         board.reserve_nnue_capacity(MAX_SEARCH_PLY + NNUE_PLY_PADDING);
 
         let mut root_moves = MoveList::new();
@@ -1012,8 +1024,11 @@ impl SearchWorker {
         let mut best_move = root_moves.as_slice()[0];
         let mut best_score: i32 = 0;
         let max_depth = limits.depth.unwrap_or(MAX_ITER_DEPTH).clamp(1, MAX_ITER_DEPTH);
-        let is_timed_game =
-            self.soft_limit_ms.is_some() && limits.movetime.is_none() && !limits.infinite;
+        let is_timed_game = self.soft_limit_ms.is_some()
+            && limits.movetime.is_none()
+            && !limits.infinite
+            && limits.depth.is_none()
+            && limits.nodes.is_none();
         let mut prev_best_move = Move::NULL;
         let mut stable_count: u8 = 0;
         let mut prev_score: Option<i32> = None;
@@ -1085,12 +1100,19 @@ impl SearchWorker {
             if self.stopped {
                 break;
             }
+            let node_tm_scale = if is_timed_game && best_move != Move::NULL {
+                let best_idx = ((best_move.from() as usize) << 6) | (best_move.to() as usize);
+                compute_node_tm_scale(d, self.root_move_nodes[best_idx], self.nodes)
+            } else {
+                1.0
+            };
             if self.thread_id == 0
                 && self.should_stop_after_iteration(
                     is_timed_game,
                     d,
                     stable_count,
                     score_drop,
+                    node_tm_scale,
                     winning_mate_streak,
                 )
             {
@@ -1439,25 +1461,25 @@ mod tests {
 
         // Stability reduction (-20%) only when depth >= 7 and stable_count >= 5
         assert_eq!(
-            compute_effective_soft_limit(2_000, Some(6_000), 7, 5, 0),
+            compute_effective_soft_limit(2_000, Some(6_000), 7, 5, 0, 1.0),
             1_600
         );
         assert_eq!(
-            compute_effective_soft_limit(2_000, Some(6_000), 6, 5, 0),
+            compute_effective_soft_limit(2_000, Some(6_000), 6, 5, 0, 1.0),
             2_000
         );
         assert_eq!(
-            compute_effective_soft_limit(2_000, Some(6_000), 7, 4, 0),
+            compute_effective_soft_limit(2_000, Some(6_000), 7, 4, 0, 1.0),
             2_000
         );
 
         // Score drop >= 45 cp extends soft limit (1.8x), overrides stability, clamps to hard limit
         assert_eq!(
-            compute_effective_soft_limit(2_000, Some(6_000), 8, 5, 45),
+            compute_effective_soft_limit(2_000, Some(6_000), 8, 5, 45, 1.0),
             3_600
         );
         assert_eq!(
-            compute_effective_soft_limit(2_000, Some(2_500), 8, 1, 80),
+            compute_effective_soft_limit(2_000, Some(2_500), 8, 1, 80, 1.0),
             2_500
         );
 
@@ -1475,6 +1497,33 @@ mod tests {
         let (mv, _) = searcher.search(&mut board, &limits, &stop, false);
         assert_eq!(mv.to_uci(), "h8g7");
         assert_eq!(searcher.nodes, 0);
+    }
+
+    #[test]
+    fn node_based_time_management_scaling() {
+        // Depth below minimum or zero total nodes returns neutral 1.0
+        assert!((compute_node_tm_scale(4, 900, 1000) - 1.0).abs() < 1e-9);
+        assert!((compute_node_tm_scale(6, 0, 0) - 1.0).abs() < 1e-9);
+
+        // High best_frac -> scale < 1.0 ((1.50 - 0.90) * 1.35 = 0.81)
+        let high = compute_node_tm_scale(6, 900, 1000);
+        assert!(high < 1.0 && (high - 0.81).abs() < 1e-9);
+
+        // Low best_frac -> scale > 1.0 ((1.50 - 0.20) * 1.35 = 1.755)
+        let low = compute_node_tm_scale(6, 200, 1000);
+        assert!(low > 1.0 && (low - 1.755).abs() < 1e-9);
+
+        // Bounds clamped within [0.55, 1.85]
+        let min_clamped = compute_node_tm_scale(8, 2000, 1000);
+        assert!((min_clamped - 0.55).abs() < 1e-9);
+        let max_clamped = compute_node_tm_scale(8, 0, 1000);
+        assert!((max_clamped - 1.85).abs() < 1e-9);
+
+        // Effective soft limit never exceeds hard_limit_ms
+        assert_eq!(
+            compute_effective_soft_limit(2_000, Some(2_500), 6, 1, 0, 1.85),
+            2_500
+        );
     }
 
     #[test]

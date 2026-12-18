@@ -95,6 +95,11 @@ pub(crate) const SCORE_DROP_EXT_DEN: u128 = 10;
 pub(crate) const STABILITY_MIN_DEPTH: u8 = 7;
 pub(crate) const STABILITY_MIN_COUNT: u8 = 5;
 pub(crate) const STABILITY_SCALE_PCT: u128 = 80;
+pub(crate) const NODE_TM_MIN_DEPTH: u8 = 5;
+pub(crate) const NODE_TM_BASE: f64 = 1.50;
+pub(crate) const NODE_TM_MULT: f64 = 1.35;
+pub(crate) const NODE_TM_MIN_SCALE: f64 = 0.55;
+pub(crate) const NODE_TM_MAX_SCALE: f64 = 1.85;
 
 // === Transposition Table ===
 pub const INF: i32 = 32_000;
