@@ -12,11 +12,12 @@ use crate::movegen::{generate_moves, generate_noisy_moves};
 use crate::movepicker::MoveHeuristics;
 use crate::params::{
     ASP_INITIAL_DELTA, ASP_MAX_DELTA, ASP_MIN_DEPTH, ASP_THREAD_MOD, ASP_THREAD_STEP,
-    CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY, LMP_MAX_DEPTH,
-    LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_MIN_DEPTH, LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH,
-    NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION, NMP_MIN_DEPTH, NNUE_PLY_PADDING,
-    NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP, RFP_IMPROVING_BONUS, RFP_MARGIN,
-    RFP_MAX_DEPTH, SCORE_NONE, SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT,
+    CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY, GOOD_CAPTURE_BASE,
+    IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_MIN_DEPTH,
+    LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION,
+    NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
+    RFP_IMPROVING_BONUS, RFP_MARGIN, RFP_MAX_DEPTH, SCORE_NONE, SEE_CAPTURE_MARGIN,
+    SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT,
     TIME_CHECK_MASK, WINNING_MATE_STREAK_STOP, WORKER_STACK_SIZE,
 };
 pub use crate::params::{MAX_SEARCH_PLY, MAX_THREADS};
@@ -458,6 +459,11 @@ impl SearchWorker {
             }
         }
 
+        // Internal Iterative Reductions (IIR)
+        if !in_check && tt_move == Move::NULL && depth >= IIR_MIN_DEPTH {
+            depth -= 1;
+        }
+
         // Static evaluation & `improving` heuristic (recorded across all interior nodes to prevent stale stack reads)
         let (static_eval, improving): (Option<i32>, bool) = if in_check {
             self.eval_stack[ply] = SCORE_NONE;
@@ -544,6 +550,7 @@ impl SearchWorker {
         let mut best_move = Move::NULL;
         let mut quiets_tried = [Move::NULL; QUIETS_TRIED_CAP];
         let mut quiet_count = 0usize;
+        let mut moves_searched = 0usize;
         let mut quiets_searched = 0usize;
         let can_lmp = !is_pv && !in_check && ply > 0 && depth <= LMP_MAX_DEPTH;
         let lmp_limit = if can_lmp {
@@ -563,6 +570,9 @@ impl SearchWorker {
             None
         };
         let can_prune = can_lmp || fp_eval_ceiling.is_some();
+        let can_see_prune = !in_check && ply > 0 && depth <= SEE_PRUNE_MAX_DEPTH;
+        let see_quiet_threshold = SEE_QUIET_MARGIN * (depth as i32) * (depth as i32);
+        let see_capture_threshold = SEE_CAPTURE_MARGIN * (depth as i32);
         let [killer_1, killer_2] = if ply < MAX_SEARCH_PLY {
             self.heuristics.killers[ply]
         } else {
@@ -575,7 +585,7 @@ impl SearchWorker {
             let mv = MoveHeuristics::pick_next_move(slice, &mut scores, i);
             let is_quiet = !mv.is_capture() && !mv.is_promotion();
 
-            let already_gives_check = if can_prune
+            let want_lmp_fp = can_prune
                 && is_quiet
                 && best_score > -MATE_THRESHOLD
                 && mv != killer_1
@@ -583,8 +593,21 @@ impl SearchWorker {
                 && ((can_lmp && quiets_searched >= lmp_limit)
                     || (i > 0
                         && alpha.abs() < MATE_THRESHOLD
-                        && fp_eval_ceiling.is_some_and(|ceil| ceil <= alpha)))
-            {
+                        && fp_eval_ceiling.is_some_and(|ceil| ceil <= alpha)));
+
+            let want_see_prune = !want_lmp_fp
+                && can_see_prune
+                && moves_searched > 0
+                && best_score > -MATE_THRESHOLD
+                && mv != tt_move
+                && !mv.is_promotion()
+                && if is_quiet {
+                    !see_ge(board, mv, see_quiet_threshold)
+                } else {
+                    scores[i] < GOOD_CAPTURE_BASE && !see_ge(board, mv, see_capture_threshold)
+                };
+
+            let already_gives_check = if want_lmp_fp || want_see_prune {
                 board.make_move(mv);
                 if !board.in_check() {
                     board.unmake_move(mv);
@@ -618,6 +641,7 @@ impl SearchWorker {
             if self.stopped {
                 return 0;
             }
+            moves_searched += 1;
             if is_quiet {
                 quiets_searched += 1;
             }
