@@ -17,8 +17,9 @@ use crate::params::{
     LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION,
     NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
     RFP_IMPROVING_BONUS, RFP_MARGIN, RFP_MAX_DEPTH, SCORE_NONE, SEE_CAPTURE_MARGIN,
-    SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT,
-    TIME_CHECK_MASK, WINNING_MATE_STREAK_STOP, WORKER_STACK_SIZE,
+    SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SE_BETA_MUL, SE_DEPTH_MARGIN, SE_MIN_DEPTH,
+    SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT, TIME_CHECK_MASK,
+    WINNING_MATE_STREAK_STOP, WORKER_STACK_SIZE,
 };
 pub use crate::params::{MAX_SEARCH_PLY, MAX_THREADS};
 use crate::see::see_ge;
@@ -53,6 +54,7 @@ struct SearchWorker {
     lmr_table: [[u8; 64]; 64],
     eval_stack: [i32; MAX_SEARCH_PLY],
     prev_move_stack: [ContKey; MAX_SEARCH_PLY],
+    excluded_move: [Move; MAX_SEARCH_PLY],
 }
 
 impl SearchWorker {
@@ -77,6 +79,7 @@ impl SearchWorker {
             lmr_table,
             eval_stack: [SCORE_NONE; MAX_SEARCH_PLY],
             prev_move_stack: [None; MAX_SEARCH_PLY],
+            excluded_move: [Move::NULL; MAX_SEARCH_PLY],
         }
     }
 
@@ -84,6 +87,7 @@ impl SearchWorker {
         self.heuristics.clear();
         self.eval_stack.fill(SCORE_NONE);
         self.prev_move_stack.fill(None);
+        self.excluded_move.fill(Move::NULL);
     }
 
     #[inline(always)]
@@ -314,18 +318,20 @@ impl SearchWorker {
         in_check: bool,
         improving: bool,
         depth: u8,
+        extension: u8,
         alpha: i32,
         beta: i32,
         ply: usize,
         stop_flag: &AtomicBool,
         team_stop: &AtomicBool,
     ) -> i32 {
+        let child_depth = depth - 1 + extension;
         if move_idx == 0 {
             -self.negamax(
                 board,
                 tt,
                 node_counters,
-                depth - 1,
+                child_depth,
                 -beta,
                 -alpha,
                 ply + 1,
@@ -347,7 +353,7 @@ impl SearchWorker {
                 } else if !is_pv && !improving {
                     r = r.saturating_add(1);
                 }
-                let new_depth = (depth - 1).saturating_sub(r).max(1);
+                let new_depth = child_depth.saturating_sub(r).max(1);
                 let mut s = -self.negamax(
                     board,
                     tt,
@@ -360,12 +366,12 @@ impl SearchWorker {
                     stop_flag,
                     team_stop,
                 );
-                if s > alpha && new_depth < depth - 1 && !self.stopped {
+                if s > alpha && new_depth < child_depth && !self.stopped {
                     s = -self.negamax(
                         board,
                         tt,
                         node_counters,
-                        depth - 1,
+                        child_depth,
                         -alpha - 1,
                         -alpha,
                         ply + 1,
@@ -380,7 +386,7 @@ impl SearchWorker {
                     board,
                     tt,
                     node_counters,
-                    depth - 1,
+                    child_depth,
                     -alpha - 1,
                     -alpha,
                     ply + 1,
@@ -395,7 +401,7 @@ impl SearchWorker {
                     board,
                     tt,
                     node_counters,
-                    depth - 1,
+                    child_depth,
                     -beta,
                     -alpha,
                     ply + 1,
@@ -422,7 +428,11 @@ impl SearchWorker {
         stop_flag: &AtomicBool,
         team_stop: &AtomicBool,
     ) -> i32 {
-        self.pv_length[ply] = ply;
+        let excluded = self.excluded_move[ply];
+        let is_singular_search = excluded != Move::NULL;
+        if !is_singular_search {
+            self.pv_length[ply] = ply;
+        }
 
         let in_check = match self.check_draw_or_50move_mate(board, ply, stop_flag, team_stop) {
             Ok(c) => c,
@@ -457,15 +467,20 @@ impl SearchWorker {
         let is_pv = beta - alpha > 1;
         let orig_alpha = alpha;
 
-        let (tt_score, tt_move) = tt.probe(board.hash, depth, alpha, beta, ply);
-        if !is_pv && ply > 0 {
-            if let Some(score) = tt_score {
-                return score;
+        let (tt_move, tt_hit, tt_raw_score, tt_depth, tt_flag) = if is_singular_search {
+            (Move::NULL, false, 0, 0, TTFlag::None)
+        } else {
+            let hit = tt.probe_entry(board.hash, depth, alpha, beta, ply);
+            if !is_pv && ply > 0 {
+                if let Some(score) = hit.cutoff_score {
+                    return score;
+                }
             }
-        }
+            (hit.mv, hit.hit, hit.score, hit.depth, hit.flag)
+        };
 
         // Internal Iterative Reductions (IIR)
-        if !in_check && tt_move == Move::NULL && depth >= IIR_MIN_DEPTH {
+        if !is_singular_search && !in_check && tt_move == Move::NULL && depth >= IIR_MIN_DEPTH {
             depth -= 1;
         }
 
@@ -488,7 +503,7 @@ impl SearchWorker {
         };
 
         // Reverse Futility Pruning & Null Move Pruning (non-PV, not in check, non-mate beta)
-        if !is_pv && !in_check && ply > 0 && beta.abs() < MATE_THRESHOLD {
+        if !is_singular_search && !is_pv && !in_check && ply > 0 && beta.abs() < MATE_THRESHOLD {
             let static_eval = static_eval.unwrap_or_else(|| unreachable!());
 
             // Reverse Futility Pruning
@@ -603,6 +618,9 @@ impl SearchWorker {
         let slice = list.as_mut_slice();
         for i in 0..len {
             let mv = MoveHeuristics::pick_next_move(slice, &mut scores, i);
+            if mv == excluded {
+                continue;
+            }
             let is_quiet = !mv.is_capture() && !mv.is_promotion();
 
             let want_lmp_fp = can_prune
@@ -627,6 +645,47 @@ impl SearchWorker {
                     scores[i] < 0 && !see_ge(board, mv, see_capture_threshold)
                 };
 
+            let mut extension: u8 = 0;
+            if ply > 0
+                && !in_check
+                && !is_singular_search
+                && depth >= SE_MIN_DEPTH
+                && mv == tt_move
+                && tt_hit
+                && tt_depth >= depth.saturating_sub(SE_DEPTH_MARGIN)
+                && tt_flag != TTFlag::Alpha
+                && tt_raw_score.abs() < MATE_THRESHOLD
+                && ply < (self.iter_depth as usize) * 2
+                && ply < MAX_SEARCH_PLY - CHECK_EXT_PLY_MARGIN
+            {
+                let s_beta =
+                    (tt_raw_score - (depth as i32) * SE_BETA_MUL).max(-MATE_THRESHOLD + 1);
+                let s_depth = (depth - 1) / 2;
+                self.excluded_move[ply] = mv;
+                let s_score = self.negamax(
+                    board,
+                    tt,
+                    node_counters,
+                    s_depth,
+                    s_beta - 1,
+                    s_beta,
+                    ply,
+                    false,
+                    stop_flag,
+                    team_stop,
+                );
+                self.excluded_move[ply] = Move::NULL;
+
+                if self.stopped {
+                    return 0;
+                }
+                if s_score < s_beta {
+                    extension = 1;
+                } else if s_beta >= beta {
+                    return s_beta;
+                }
+            }
+
             self.prev_move_stack[ply] =
                 Some((board.mailbox[mv.from() as usize] as usize, mv.to() as usize));
             let already_gives_check = if want_lmp_fp || want_see_prune {
@@ -641,17 +700,19 @@ impl SearchWorker {
                 false
             };
 
+            let move_idx_for_search = if is_singular_search { moves_searched } else { i };
             let score = self.search_made_move(
                 board,
                 tt,
                 node_counters,
-                i,
+                move_idx_for_search,
                 is_quiet,
                 already_gives_check,
                 is_pv,
                 in_check,
                 improving,
                 depth,
+                extension,
                 alpha,
                 beta,
                 ply,
@@ -673,7 +734,9 @@ impl SearchWorker {
                 best_move = mv;
                 if score > alpha {
                     alpha = score;
-                    self.update_pv(ply, mv);
+                    if !is_singular_search {
+                        self.update_pv(ply, mv);
+                    }
 
                     if alpha >= beta {
                         if is_quiet {
@@ -714,30 +777,32 @@ impl SearchWorker {
             }
         }
 
-        let flag = if best_score >= beta {
-            TTFlag::Beta
-        } else if alpha > orig_alpha {
-            TTFlag::Exact
-        } else {
-            TTFlag::Alpha
-        };
-        tt.store(board.hash, depth, best_score, flag, best_move, ply);
+        if !is_singular_search {
+            let flag = if best_score >= beta {
+                TTFlag::Beta
+            } else if alpha > orig_alpha {
+                TTFlag::Exact
+            } else {
+                TTFlag::Alpha
+            };
+            tt.store(board.hash, depth, best_score, flag, best_move, ply);
 
-        if !in_check && best_score.abs() < MATE_THRESHOLD {
-            let se = static_eval.unwrap_or_else(|| unreachable!());
-            if se.abs() < MATE_THRESHOLD
-                && (best_move == Move::NULL
-                    || (!best_move.is_capture() && !best_move.is_promotion()))
-            {
-                let bound_ok = match flag {
-                    TTFlag::Exact => true,
-                    TTFlag::Beta => best_score > se,
-                    TTFlag::Alpha => best_score < se,
-                    TTFlag::None => false,
-                };
-                if bound_ok {
-                    self.heuristics
-                        .update_corr_history(board, se, best_score, depth);
+            if !in_check && best_score.abs() < MATE_THRESHOLD {
+                let se = static_eval.unwrap_or_else(|| unreachable!());
+                if se.abs() < MATE_THRESHOLD
+                    && (best_move == Move::NULL
+                        || (!best_move.is_capture() && !best_move.is_promotion()))
+                {
+                    let bound_ok = match flag {
+                        TTFlag::Exact => true,
+                        TTFlag::Beta => best_score > se,
+                        TTFlag::Alpha => best_score < se,
+                        TTFlag::None => false,
+                    };
+                    if bound_ok {
+                        self.heuristics
+                            .update_corr_history(board, se, best_score, depth);
+                    }
                 }
             }
         }
@@ -904,6 +969,7 @@ impl SearchWorker {
         self.max_nodes = limits.nodes.unwrap_or(u64::MAX);
         self.eval_stack.fill(SCORE_NONE);
         self.prev_move_stack.fill(None);
+        self.excluded_move.fill(Move::NULL);
         board.reserve_nnue_capacity(MAX_SEARCH_PLY + NNUE_PLY_PADDING);
 
         let mut root_moves = MoveList::new();
@@ -1448,5 +1514,26 @@ mod tests {
         };
         let (_, fifty_score) = searcher.search(&mut fifty_board, &d2, &stop, false);
         assert_eq!(fifty_score, 0);
+    }
+
+    #[test]
+    fn singular_extension_depth_10_smoke_and_cleanup() {
+        bitboard::init();
+        nnue::init();
+
+        let mut board = Board::from_fen(
+            "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 8",
+        )
+        .expect("valid fen");
+        let mut searcher = Searcher::new(16);
+        let stop = AtomicBool::new(false);
+        let limits = SearchLimits {
+            depth: Some(10),
+            ..Default::default()
+        };
+        let (mv, _) = searcher.search(&mut board, &limits, &stop, false);
+        assert_ne!(mv, Move::NULL);
+        assert!(searcher.nodes > 0);
+        assert!(searcher.workers[0].excluded_move.iter().all(|&m| m == Move::NULL));
     }
 }
