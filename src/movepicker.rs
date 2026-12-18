@@ -6,10 +6,10 @@ use std::mem::MaybeUninit;
 use crate::board::Board;
 use crate::movegen::{generate_noisy_moves, generate_quiet_moves, is_legal_move};
 use crate::params::{
-    CAPTURE_MVV_SCALE, CORR_HIST_GRAIN, CORR_HIST_MASK, CORR_HIST_MAX, CORR_HIST_SIZE,
-    GOOD_CAPTURE_BASE, HISTORY_BONUS_MAX, HISTORY_BONUS_MULT, MATE_THRESHOLD, MAX_SEARCH_PLY,
-    MVV_PROMO_BONUS, MVV_VICTIM_MULT, QSEARCH_CAPTURE_BASE, QSEARCH_QUEEN_PROMO_SCORE,
-    QUIET_PROMO_BASE, TT_MOVE_SCORE,
+    CAPTURE_MVV_SCALE, CONT_CORR_WEIGHT, CORR_HIST_GRAIN, CORR_HIST_MASK, CORR_HIST_MAX,
+    CORR_HIST_SIZE, GOOD_CAPTURE_BASE, HISTORY_BONUS_MAX, HISTORY_BONUS_MULT, MATE_THRESHOLD,
+    MAX_SEARCH_PLY, MVV_PROMO_BONUS, MVV_VICTIM_MULT, QSEARCH_CAPTURE_BASE,
+    QSEARCH_QUEEN_PROMO_SCORE, QUIET_PROMO_BASE, TT_MOVE_SCORE,
 };
 pub use crate::params::{MAX_HISTORY, MVV_WEIGHT};
 use crate::see::see_ge;
@@ -52,6 +52,7 @@ pub struct MoveHeuristics {
     pub pawn_corr: Vec<i16>,
     pub non_pawn_corr_w: Vec<i16>,
     pub non_pawn_corr_b: Vec<i16>,
+    pub cont_corr: Vec<i16>,
 }
 
 impl Default for MoveHeuristics {
@@ -73,6 +74,7 @@ impl MoveHeuristics {
             pawn_corr: vec![0i16; 2 * CORR_HIST_SIZE],
             non_pawn_corr_w: vec![0i16; 2 * CORR_HIST_SIZE],
             non_pawn_corr_b: vec![0i16; 2 * CORR_HIST_SIZE],
+            cont_corr: vec![0i16; CONT_HIST_SIZE],
         }
     }
 
@@ -84,6 +86,7 @@ impl MoveHeuristics {
         self.pawn_corr.fill(0);
         self.non_pawn_corr_w.fill(0);
         self.non_pawn_corr_b.fill(0);
+        self.cont_corr.fill(0);
     }
 
     #[inline(always)]
@@ -144,6 +147,21 @@ impl MoveHeuristics {
             scores.swap(start_idx, best_idx);
         }
         slice[start_idx]
+    }
+
+    #[inline(always)]
+    pub fn quiet_history_score(
+        &self,
+        side: usize,
+        piece: usize,
+        from: usize,
+        to: usize,
+        cont1: Option<(usize, usize)>,
+        cont2: Option<(usize, usize)>,
+    ) -> i32 {
+        let c1 = cont1.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
+        let c2 = cont2.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
+        self.history[side][from][to] + c1 + c2
     }
 
     #[inline(always)]
@@ -238,13 +256,26 @@ impl MoveHeuristics {
     }
 
     #[inline(always)]
-    pub fn correct_eval(&self, board: &Board, raw_eval: i32) -> i32 {
+    pub fn correct_eval(
+        &self,
+        board: &Board,
+        raw_eval: i32,
+        prev1: ContKey,
+        prev2: ContKey,
+    ) -> i32 {
         let stm = board.side_to_move;
         let pawn_entry = self.pawn_corr[corr_index(stm, board.pawn_key)] as i32;
         let np_w_entry = self.non_pawn_corr_w[corr_index(stm, board.non_pawn_keys[0])] as i32;
         let np_b_entry = self.non_pawn_corr_b[corr_index(stm, board.non_pawn_keys[1])] as i32;
-        let corr =
-            (pawn_entry * 100 + np_w_entry * 75 + np_b_entry * 75) / (CORR_HIST_GRAIN * 100);
+        let cont_entry = match (prev2, prev1) {
+            (Some(p2), Some(p1)) => self.cont_corr[cont_index(p2, p1.0, p1.1)] as i32,
+            _ => 0,
+        };
+        let corr = (pawn_entry * 100
+            + np_w_entry * 75
+            + np_b_entry * 75
+            + cont_entry * CONT_CORR_WEIGHT)
+            / (CORR_HIST_GRAIN * 100);
         (raw_eval + corr).clamp(-MATE_THRESHOLD + 1, MATE_THRESHOLD - 1)
     }
 
@@ -255,6 +286,8 @@ impl MoveHeuristics {
         static_eval: i32,
         best_score: i32,
         depth: u8,
+        prev1: ContKey,
+        prev2: ContKey,
     ) {
         let scaled_bonus = ((best_score - static_eval) * (depth as i32) * 4)
             .clamp(-CORR_HIST_MAX / 4, CORR_HIST_MAX / 4);
@@ -275,6 +308,13 @@ impl MoveHeuristics {
         let b_old = self.non_pawn_corr_b[b_idx] as i32;
         self.non_pawn_corr_b[b_idx] =
             (b_old + scaled_bonus - (b_old * abs_bonus) / CORR_HIST_MAX) as i16;
+
+        if let (Some(p2), Some(p1)) = (prev2, prev1) {
+            let c_idx = cont_index(p2, p1.0, p1.1);
+            let c_old = self.cont_corr[c_idx] as i32;
+            self.cont_corr[c_idx] =
+                (c_old + scaled_bonus - (c_old * abs_bonus) / CORR_HIST_MAX) as i16;
+        }
     }
 
     pub fn age_history(&mut self) {
@@ -607,7 +647,7 @@ mod tests {
         let mut h = MoveHeuristics::new();
         let board = Board::startpos();
         for _ in 0..200 {
-            h.update_corr_history(&board, 0, 500, 12);
+            h.update_corr_history(&board, 0, 500, 12, None, None);
         }
 
         let stm = board.side_to_move;
@@ -618,8 +658,21 @@ mod tests {
         assert!(w > 0 && w <= CORR_HIST_MAX);
         assert!(b > 0 && b <= CORR_HIST_MAX);
 
-        let adjusted = h.correct_eval(&board, 100);
+        let adjusted = h.correct_eval(&board, 100, None, None);
         assert!(adjusted > 100 && adjusted < MATE_THRESHOLD);
-        assert_eq!(h.correct_eval(&board, MATE_THRESHOLD), MATE_THRESHOLD - 1);
+        assert_eq!(
+            h.correct_eval(&board, MATE_THRESHOLD, None, None),
+            MATE_THRESHOLD - 1
+        );
+
+        let prev1 = Some((6, 52));
+        let prev2 = Some((0, 12));
+        for _ in 0..200 {
+            h.update_corr_history(&board, 0, 500, 12, prev1, prev2);
+        }
+        let c = h.cont_corr[cont_index((0, 12), 6, 52)] as i32;
+        assert!(c > 0 && c <= CORR_HIST_MAX);
+        let adjusted_with_cont = h.correct_eval(&board, 100, prev1, prev2);
+        assert!(adjusted_with_cont > adjusted && adjusted_with_cont < MATE_THRESHOLD);
     }
 }
