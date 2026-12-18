@@ -1,5 +1,3 @@
-# ircaemnsu
-A UCI chess engine written in Rust with NNUE evaluation
 # İrcaemnsu
 
 **İrecaemnsu** is an original, open-source UCI chess engine written from scratch in **Rust**, featuring a custom **NNUE** evaluation network and AVX2-accelerated inference.
