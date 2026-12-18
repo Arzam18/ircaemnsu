@@ -16,8 +16,8 @@ use crate::search::{
 use crate::tt::DEFAULT_TT_MB;
 use crate::types::{parse_uci_move, MoveList};
 
-const ENGINE_NAME: &str = "Antigravity Chess 0.8.11";
-const ENGINE_AUTHOR: &str = "Antigravity";
+const ENGINE_NAME: &str = "Irecaemnsu 0.10.2";
+const ENGINE_AUTHOR: &str = "GeOfRi0";
 
 struct UciState {
     board: Board,

@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod bench;
 pub mod bitboard;
@@ -120,7 +120,7 @@ fn main() {
                     }
                     other => {
                         eprintln!(
-                            "Unknown or incomplete datagen option '{}'\nUsage: antigravity_chess --datagen [--games N] [--nodes M] [--threads T] [--out FILE]",
+                            "Unknown or incomplete datagen option '{}'\nUsage: ircaemnsu --datagen [--games N] [--nodes M] [--threads T] [--out FILE]",
                             other
                         );
                         process::exit(1);
@@ -137,7 +137,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage:\n  antigravity_chess                  (UCI mode)\n  antigravity_chess bench            (Run fixed-depth benchmark suite)\n  antigravity_chess --perft          (Full Perft validation suite)\n  antigravity_chess --datagen [--games 1000] [--nodes 5000] [--threads 4] [--out datagen.txt]\n  antigravity_chess perft \"<FEN>\" <depth>\n  antigravity_chess divide \"<FEN>\" <depth>"
+                "Usage:\n  ircaemnsu                  (UCI mode)\n  ircaemnsu bench            (Run fixed-depth benchmark suite)\n  ircaemnsu --perft          (Full Perft validation suite)\n  ircaemnsu --datagen [--games 1000] [--nodes 5000] [--threads 4] [--out datagen.txt]\n  ircaemnsu perft \"<FEN>\" <depth>\n  ircaemnsu divide \"<FEN>\" <depth>"
             );
             process::exit(1);
         }

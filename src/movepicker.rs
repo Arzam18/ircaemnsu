@@ -1,11 +1,15 @@
-//! Move ordering heuristics: MVV-LVA, SEE capture scoring, killer moves, and history tables.
+//! Staged move generation/ordering, MVV-LVA, SEE capture filtering, killer moves,
+//! and history/correction-history tables.
+
+use std::mem::MaybeUninit;
 
 use crate::board::Board;
+use crate::movegen::{generate_noisy_moves, generate_quiet_moves, is_legal_move};
 use crate::params::{
-    BAD_CAPTURE_BASE, CAPTURE_MVV_SCALE, CORR_HIST_GRAIN, CORR_HIST_MASK, CORR_HIST_MAX,
-    CORR_HIST_SIZE, GOOD_CAPTURE_BASE, HISTORY_BONUS_MAX, HISTORY_BONUS_MULT, KILLER_1_SCORE,
-    KILLER_2_SCORE, MATE_THRESHOLD, MAX_SEARCH_PLY, MVV_PROMO_BONUS, MVV_VICTIM_MULT,
-    QSEARCH_CAPTURE_BASE, QSEARCH_QUEEN_PROMO_SCORE, QUIET_PROMO_BASE, TT_MOVE_SCORE,
+    CAPTURE_MVV_SCALE, CORR_HIST_GRAIN, CORR_HIST_MASK, CORR_HIST_MAX, CORR_HIST_SIZE,
+    GOOD_CAPTURE_BASE, HISTORY_BONUS_MAX, HISTORY_BONUS_MULT, MATE_THRESHOLD, MAX_SEARCH_PLY,
+    MVV_PROMO_BONUS, MVV_VICTIM_MULT, QSEARCH_CAPTURE_BASE, QSEARCH_QUEEN_PROMO_SCORE,
+    QUIET_PROMO_BASE, TT_MOVE_SCORE,
 };
 pub use crate::params::{MAX_HISTORY, MVV_WEIGHT};
 use crate::see::see_ge;
@@ -99,58 +103,6 @@ impl MoveHeuristics {
         };
         let promo_bonus = if mv.is_promotion() { MVV_PROMO_BONUS } else { 0 };
         MVV_WEIGHT[victim.index()] * MVV_VICTIM_MULT - (attacker.index() as i32) + promo_bonus
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn score_moves(
-        &self,
-        board: &Board,
-        list: &MoveList,
-        scores: &mut [i32; MAX_MOVES],
-        tt_move: Move,
-        ply: usize,
-        cont1: ContKey,
-        cont2: ContKey,
-    ) {
-        let side = board.side_to_move.index();
-        let k1 = if ply < MAX_SEARCH_PLY {
-            self.killers[ply][0]
-        } else {
-            Move::NULL
-        };
-        let k2 = if ply < MAX_SEARCH_PLY {
-            self.killers[ply][1]
-        } else {
-            Move::NULL
-        };
-
-        for (i, &mv) in list.as_slice().iter().enumerate() {
-            if mv == tt_move && tt_move != Move::NULL {
-                scores[i] = TT_MOVE_SCORE;
-            } else if mv.is_capture() {
-                let mvv_lva = Self::mvv_lva_score(board, mv);
-                let s = mvv_lva * CAPTURE_MVV_SCALE
-                    + self.capture_history[capture_index(board, mv)] as i32;
-                if see_ge(board, mv, 0) {
-                    scores[i] = GOOD_CAPTURE_BASE + s;
-                } else {
-                    scores[i] = BAD_CAPTURE_BASE + s;
-                }
-            } else if mv.is_promotion() {
-                scores[i] = QUIET_PROMO_BASE + MVV_WEIGHT[mv.promotion_piece_type().index()];
-            } else if mv == k1 {
-                scores[i] = KILLER_1_SCORE;
-            } else if mv == k2 {
-                scores[i] = KILLER_2_SCORE;
-            } else {
-                let from = mv.from() as usize;
-                let to = mv.to() as usize;
-                let piece = board.mailbox[from] as usize;
-                let c1 = cont1.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
-                let c2 = cont2.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
-                scores[i] = self.history[side][from][to] + c1 + c2;
-            }
-        }
     }
 
     pub fn score_qsearch_moves(
@@ -331,6 +283,241 @@ impl MoveHeuristics {
                 for entry in row.iter_mut() {
                     *entry >>= 1;
                 }
+            }
+        }
+    }
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Stage {
+    TtMove,
+    GenNoisy,
+    GoodNoisy,
+    Killer1,
+    Killer2,
+    GenQuiets,
+    Quiets,
+    BadCaptures,
+    Done,
+}
+
+const BAD_CAPTURES_CAP: usize = 64;
+
+/// Zero-allocation, uninitialized-until-needed staged move picker for `negamax`.
+pub struct MovePicker {
+    stage: Stage,
+    tt_move: Move,
+    excluded: Move,
+    killer1: Move,
+    killer2: Move,
+    cont1: ContKey,
+    cont2: ContKey,
+    list: MaybeUninit<MoveList>,
+    scores: [MaybeUninit<i32>; MAX_MOVES],
+    idx: usize,
+    bad_captures: [MaybeUninit<Move>; BAD_CAPTURES_CAP],
+    bad_len: usize,
+    bad_idx: usize,
+}
+
+impl MovePicker {
+    #[inline]
+    pub fn new(
+        tt_move: Move,
+        excluded: Move,
+        ply: usize,
+        heuristics: &MoveHeuristics,
+        cont1: ContKey,
+        cont2: ContKey,
+    ) -> Self {
+        let [killer1, killer2] = if ply < MAX_SEARCH_PLY {
+            heuristics.killers[ply]
+        } else {
+            [Move::NULL, Move::NULL]
+        };
+        Self {
+            stage: Stage::TtMove,
+            tt_move,
+            excluded,
+            killer1,
+            killer2,
+            cont1,
+            cont2,
+            list: MaybeUninit::uninit(),
+            scores: [const { MaybeUninit::uninit() }; MAX_MOVES],
+            idx: 0,
+            bad_captures: [const { MaybeUninit::uninit() }; BAD_CAPTURES_CAP],
+            bad_len: 0,
+            bad_idx: 0,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(unsafe_code, clippy::needless_range_loop)]
+    unsafe fn pick_next_move_uninit(
+        slice: &mut [Move],
+        scores: &mut [MaybeUninit<i32>],
+        start_idx: usize,
+    ) -> (Move, i32) {
+        let mut best_idx = start_idx;
+        // SAFETY: caller guarantees `scores[start_idx..slice.len()]` are initialized.
+        let mut best_score = unsafe { scores[start_idx].assume_init() };
+        for i in (start_idx + 1)..slice.len() {
+            // SAFETY: within `0..slice.len()`, initialized by `GenNoisy` / `GenQuiets`.
+            let s = unsafe { scores[i].assume_init() };
+            if s > best_score {
+                best_score = s;
+                best_idx = i;
+            }
+        }
+        if best_idx != start_idx {
+            slice.swap(start_idx, best_idx);
+            scores.swap(start_idx, best_idx);
+        }
+        (slice[start_idx], best_score)
+    }
+
+    /// Yields `(mv, is_bad_capture)` in staged priority order without allocating or zeroing arrays on TT cutoffs.
+    #[inline]
+    #[allow(unsafe_code)]
+    pub fn next(&mut self, board: &Board, heuristics: &MoveHeuristics) -> Option<(Move, bool)> {
+        loop {
+            match self.stage {
+                Stage::TtMove => {
+                    self.stage = Stage::GenNoisy;
+                    if self.tt_move != Move::NULL
+                        && self.tt_move != self.excluded
+                        && is_legal_move(board, self.tt_move)
+                    {
+                        return Some((self.tt_move, false));
+                    }
+                }
+                Stage::GenNoisy => {
+                    let list = self.list.write(MoveList::new());
+                    generate_noisy_moves(board, list);
+                    self.idx = 0;
+                    for (i, &mv) in list.as_slice().iter().enumerate() {
+                        let score = if mv == self.tt_move || mv == self.excluded {
+                            i32::MIN
+                        } else if mv.is_capture() {
+                            let mvv_lva = MoveHeuristics::mvv_lva_score(board, mv);
+                            GOOD_CAPTURE_BASE
+                                + mvv_lva * CAPTURE_MVV_SCALE
+                                + heuristics.capture_history[capture_index(board, mv)] as i32
+                        } else {
+                            QUIET_PROMO_BASE + MVV_WEIGHT[mv.promotion_piece_type().index()]
+                        };
+                        self.scores[i].write(score);
+                    }
+                    self.stage = Stage::GoodNoisy;
+                }
+                Stage::GoodNoisy => {
+                    // SAFETY: `Stage::GenNoisy` always initializes `self.list` and `self.scores[0..len]`.
+                    let list = unsafe { self.list.assume_init_mut() };
+                    let len = list.len();
+                    let slice = list.as_mut_slice();
+                    while self.idx < len {
+                        // SAFETY: `self.scores[self.idx..len]` are initialized by `GenNoisy`.
+                        let (mv, score) =
+                            unsafe { Self::pick_next_move_uninit(slice, &mut self.scores, self.idx) };
+                        self.idx += 1;
+                        if score == i32::MIN {
+                            break;
+                        }
+                        if mv.is_capture() && !see_ge(board, mv, 0) {
+                            if self.bad_len < BAD_CAPTURES_CAP {
+                                self.bad_captures[self.bad_len].write(mv);
+                                self.bad_len += 1;
+                            }
+                            continue;
+                        }
+                        return Some((mv, false));
+                    }
+                    self.stage = Stage::Killer1;
+                }
+                Stage::Killer1 => {
+                    self.stage = Stage::Killer2;
+                    let k1 = self.killer1;
+                    if k1 != Move::NULL
+                        && k1 != self.tt_move
+                        && k1 != self.excluded
+                        && !k1.is_capture()
+                        && !k1.is_promotion()
+                        && is_legal_move(board, k1)
+                    {
+                        return Some((k1, false));
+                    }
+                }
+                Stage::Killer2 => {
+                    self.stage = Stage::GenQuiets;
+                    let k2 = self.killer2;
+                    if k2 != Move::NULL
+                        && k2 != self.tt_move
+                        && k2 != self.excluded
+                        && k2 != self.killer1
+                        && !k2.is_capture()
+                        && !k2.is_promotion()
+                        && is_legal_move(board, k2)
+                    {
+                        return Some((k2, false));
+                    }
+                }
+                Stage::GenQuiets => {
+                    // SAFETY: `Stage::GenNoisy` always runs before `Stage::GenQuiets` and initializes `self.list`.
+                    let list = unsafe { self.list.assume_init_mut() };
+                    list.clear();
+                    generate_quiet_moves(board, list);
+                    self.idx = 0;
+                    let side = board.side_to_move.index();
+                    for (i, &mv) in list.as_slice().iter().enumerate() {
+                        let score = if mv == self.tt_move
+                            || mv == self.killer1
+                            || mv == self.killer2
+                            || mv == self.excluded
+                        {
+                            i32::MIN
+                        } else {
+                            let from = mv.from() as usize;
+                            let to = mv.to() as usize;
+                            let piece = board.mailbox[from] as usize;
+                            let c1 = self
+                                .cont1
+                                .map_or(0, |p| heuristics.cont_history[cont_index(p, piece, to)] as i32);
+                            let c2 = self
+                                .cont2
+                                .map_or(0, |p| heuristics.cont_history[cont_index(p, piece, to)] as i32);
+                            heuristics.history[side][from][to] + c1 + c2
+                        };
+                        self.scores[i].write(score);
+                    }
+                    self.stage = Stage::Quiets;
+                }
+                Stage::Quiets => {
+                    // SAFETY: `Stage::GenQuiets` always initializes `self.list` and `self.scores[0..len]`.
+                    let list = unsafe { self.list.assume_init_mut() };
+                    let len = list.len();
+                    let slice = list.as_mut_slice();
+                    if self.idx < len {
+                        // SAFETY: `self.scores[self.idx..len]` are initialized by `GenQuiets`.
+                        let (mv, score) =
+                            unsafe { Self::pick_next_move_uninit(slice, &mut self.scores, self.idx) };
+                        self.idx += 1;
+                        if score != i32::MIN {
+                            return Some((mv, false));
+                        }
+                    }
+                    self.stage = Stage::BadCaptures;
+                }
+                Stage::BadCaptures => {
+                    if self.bad_idx < self.bad_len {
+                        // SAFETY: `self.bad_captures[0..self.bad_len]` were initialized in `GoodNoisy`.
+                        let mv = unsafe { self.bad_captures[self.bad_idx].assume_init() };
+                        self.bad_idx += 1;
+                        return Some((mv, true));
+                    }
+                    self.stage = Stage::Done;
+                }
+                Stage::Done => return None,
             }
         }
     }

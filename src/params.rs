@@ -55,19 +55,12 @@ pub const SEE_VALUE: [i32; 6] = [100, 300, 320, 500, 900, 20_000];
 pub(crate) const MVV_VICTIM_MULT: i32 = 10;
 pub(crate) const MVV_PROMO_BONUS: i32 = 500;
 pub(crate) const TT_MOVE_SCORE: i32 = 1_000_000;
-// Capture scoring: MVV-LVA (<= 9500) * 4 <= 38000, cap_hist in [-16384, 16384].
-// Good captures land in [~187k, ~254k] (below TT 1M, above killer/quiet-promo <= 60.9k);
-// bad captures land in [~-212k, ~-145k] (below all quiet moves: main+cont1+cont2 >= -49152).
-// Thus good captures are always > 0 and bad captures are always < 0.
 pub(crate) const GOOD_CAPTURE_BASE: i32 = 200_000;
-pub(crate) const BAD_CAPTURE_BASE: i32 = -200_000;
 pub(crate) const QSEARCH_CAPTURE_BASE: i32 = 100_000; // qsearch ordering unchanged vs v0.8.4
 pub(crate) const CAPTURE_MVV_SCALE: i32 = 4;
 pub(crate) const CAPTURES_TRIED_CAP: usize = 32;
 pub(crate) const QSEARCH_QUEEN_PROMO_SCORE: i32 = 108_500;
 pub(crate) const QUIET_PROMO_BASE: i32 = 60_000;
-pub(crate) const KILLER_1_SCORE: i32 = 50_000;
-pub(crate) const KILLER_2_SCORE: i32 = 49_000;
 pub const MAX_HISTORY: i32 = 16_384;
 pub(crate) const HISTORY_BONUS_MULT: i32 = 16;
 pub(crate) const HISTORY_BONUS_MAX: i32 = 1_600;

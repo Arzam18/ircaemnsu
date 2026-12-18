@@ -344,7 +344,7 @@ mod tests {
         nnue::init();
 
         let mut path = std::env::temp_dir();
-        path.push("antigravity_datagen_unit_test.txt");
+        path.push("ircaemnsu_datagen_unit_test.txt");
         let path_str = path.to_string_lossy().into_owned();
 
         let cfg = DatagenConfig {

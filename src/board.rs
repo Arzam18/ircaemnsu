@@ -4,7 +4,7 @@
 use std::fmt;
 
 use crate::bitboard::{bishop_attacks, king_attacks, knight_attacks, pawn_attacks, rook_attacks};
-use crate::nnue::{AccMeta, Accumulator, DirtyPiece};
+use crate::nnue::{king_keys, AccMeta, Accumulator, DirtyPiece, FinnyTable};
 use crate::types::{
     algebraic_to_square, piece_type_from_u8, square_of, square_to_algebraic, Bitboard, Color,
     Move, Piece, PieceType, A1, A8, BK_CASTLE, BQ_CASTLE, CASTLING_RIGHTS_MASK, D1, D8, E1, E8,
@@ -64,6 +64,7 @@ pub struct Board {
     pub acc_stack: Vec<Accumulator>,
     pub acc_meta: Vec<AccMeta>,
     pub acc_ply: usize,
+    pub finny: Box<FinnyTable>,
 }
 
 impl Default for Board {
@@ -79,7 +80,8 @@ impl Board {
         let mut acc_meta = Vec::with_capacity(256);
         acc_meta.push(AccMeta {
             dirty: DirtyPiece::None,
-            computed: true,
+            computed: [true, true],
+            keys: [0, 0],
         });
         Self {
             pieces: [0; 12],
@@ -99,6 +101,7 @@ impl Board {
             acc_stack,
             acc_meta,
             acc_ply: 0,
+            finny: FinnyTable::boxed(),
         }
     }
 
@@ -163,7 +166,8 @@ impl Board {
         board.acc_stack[0] = Accumulator::from_pieces(&board.pieces);
         board.acc_meta[0] = AccMeta {
             dirty: DirtyPiece::None,
-            computed: true,
+            computed: [true, true],
+            keys: king_keys(&board.pieces),
         };
         board.acc_ply = 0;
         Ok(board)
@@ -526,7 +530,8 @@ impl Board {
         let next_acc_ply = self.acc_ply + 1;
         let meta = AccMeta {
             dirty,
-            computed: false,
+            computed: [false, false],
+            keys: king_keys(&self.pieces),
         };
         if next_acc_ply >= self.acc_meta.len() {
             self.acc_meta.push(meta);
@@ -559,7 +564,6 @@ impl Board {
             moving_piece,
             captured_piece,
         );
-        self.push_acc_meta(dirty);
 
         // Clear previous en passant file from hash
         if self.ep_square != NO_SQUARE {
@@ -595,6 +599,7 @@ impl Board {
                 castling_rook_info(us, flags == MOVE_KING_CASTLE);
             self.move_piece::<true>(rook_piece, rook_from, rook_to);
         }
+        self.push_acc_meta(dirty);
 
         // Update castling rights
         let new_castling = self.castling & CASTLING_RIGHTS_MASK[from] & CASTLING_RIGHTS_MASK[to];
@@ -770,10 +775,14 @@ impl Board {
         if self.non_pawn_keys != expected_non_pawn_keys {
             return Err("non_pawn_keys mismatch".into());
         }
-        if self.all_occupied != 0 && self.acc_meta[self.acc_ply].computed {
+        let computed = self.acc_meta[self.acc_ply].computed;
+        if self.all_occupied != 0 && (computed[0] || computed[1]) {
             let expected_acc = Accumulator::from_pieces(&self.pieces);
-            if self.acc_stack[self.acc_ply] != expected_acc {
-                return Err("NNUE accumulator out of sync with board pieces".into());
+            if computed[0] && self.acc_stack[self.acc_ply].white != expected_acc.white {
+                return Err("NNUE white accumulator out of sync with board pieces".into());
+            }
+            if computed[1] && self.acc_stack[self.acc_ply].black != expected_acc.black {
+                return Err("NNUE black accumulator out of sync with board pieces".into());
             }
         }
         Ok(())

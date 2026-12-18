@@ -9,7 +9,7 @@ use std::time::Instant;
 use crate::board::Board;
 use crate::eval::evaluate;
 use crate::movegen::{generate_moves, generate_noisy_moves};
-use crate::movepicker::{ContKey, MoveHeuristics};
+use crate::movepicker::{ContKey, MoveHeuristics, MovePicker};
 use crate::params::{
     ASP_INITIAL_DELTA, ASP_MAX_DELTA, ASP_MIN_DEPTH, ASP_THREAD_MOD, ASP_THREAD_STEP,
     CAPTURES_TRIED_CAP, CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY,
@@ -26,7 +26,7 @@ use crate::see::see_ge;
 use crate::time::{compute_effective_soft_limit, compute_node_tm_scale};
 pub use crate::time::{SearchLimits, DEFAULT_MOVE_OVERHEAD_MS, MAX_MOVE_OVERHEAD_MS};
 use crate::tt::{TTFlag, TranspositionTable, DEFAULT_TT_MB, INF, MATE_SCORE, MATE_THRESHOLD};
-use crate::types::{Move, MoveList, MAX_MOVES};
+use crate::types::{Move, MoveList, PieceType, MAX_MOVES};
 
 #[repr(align(64))]
 struct AlignedAtomicU64(AtomicU64);
@@ -256,6 +256,20 @@ impl SearchWorker {
         self.pv_length[ply] = child_len;
     }
 
+    #[inline(always)]
+    fn refine_eval_with_tt(static_eval: i32, tt_hit: bool, tt_score: i32, tt_flag: TTFlag) -> i32 {
+        if tt_hit && tt_score.abs() < MATE_THRESHOLD {
+            match tt_flag {
+                TTFlag::Exact => tt_score,
+                TTFlag::Beta if tt_score > static_eval => tt_score,
+                TTFlag::Alpha if tt_score < static_eval => tt_score,
+                _ => static_eval,
+            }
+        } else {
+            static_eval
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn quiesce(
         &mut self,
@@ -282,26 +296,30 @@ impl SearchWorker {
         }
 
         let is_pv = beta - alpha > 1;
-        let (tt_score, tt_move) = tt.probe(board.hash, 0, alpha, beta, ply);
+        let hit = tt.probe_entry(board.hash, 0, alpha, beta, ply);
         if !is_pv {
-            if let Some(score) = tt_score {
+            if let Some(score) = hit.cutoff_score {
                 return score;
             }
         }
+        let tt_move = hit.mv;
 
         let orig_alpha = alpha;
         let mut best_score = -INF;
+        let mut raw_eval: Option<i32> = None;
         if !in_check {
-            let raw_eval = evaluate(board);
-            let stand_pat = self.heuristics.correct_eval(board, raw_eval);
-            if stand_pat >= beta {
-                tt.store(board.hash, 0, stand_pat, TTFlag::Beta, Move::NULL, ply);
+            let raw = hit.raw_eval.unwrap_or_else(|| evaluate(board));
+            raw_eval = Some(raw);
+            let stand_pat = self.heuristics.correct_eval(board, raw);
+            let eval = Self::refine_eval_with_tt(stand_pat, hit.hit, hit.score, hit.flag);
+            if eval >= beta {
+                tt.store(board.hash, 0, eval, TTFlag::Beta, Move::NULL, raw_eval, ply);
                 return beta;
             }
-            if stand_pat > alpha {
-                alpha = stand_pat;
+            if eval > alpha {
+                alpha = eval;
             }
-            best_score = stand_pat;
+            best_score = eval;
         }
 
         let mut list = MoveList::new();
@@ -323,9 +341,14 @@ impl SearchWorker {
         for i in 0..count {
             let mv = MoveHeuristics::pick_next_move(slice, &mut scores, i);
 
-            // SEE pruning in Quiescence Search: skip losing captures/promotions when not in check
-            if !in_check && !see_ge(board, mv, 0) {
-                continue;
+            if !in_check {
+                if !mv.is_capture() && mv.promotion_piece_type() != PieceType::Queen {
+                    continue;
+                }
+                // SEE pruning in Quiescence Search: skip losing captures/promotions when not in check
+                if !see_ge(board, mv, 0) {
+                    continue;
+                }
             }
 
             board.make_move(mv);
@@ -351,7 +374,15 @@ impl SearchWorker {
                 if score > alpha {
                     alpha = score;
                     if alpha >= beta {
-                        tt.store(board.hash, 0, best_score, TTFlag::Beta, best_move, ply);
+                        tt.store(
+                            board.hash,
+                            0,
+                            best_score,
+                            TTFlag::Beta,
+                            best_move,
+                            raw_eval,
+                            ply,
+                        );
                         return beta;
                     }
                 }
@@ -364,7 +395,7 @@ impl SearchWorker {
             } else {
                 TTFlag::Alpha
             };
-            tt.store(board.hash, 0, best_score, flag, best_move, ply);
+            tt.store(board.hash, 0, best_score, flag, best_move, raw_eval, ply);
         }
 
         alpha
@@ -533,8 +564,9 @@ impl SearchWorker {
         let is_pv = beta - alpha > 1;
         let orig_alpha = alpha;
 
-        let (tt_move, tt_hit, tt_raw_score, tt_depth, tt_flag) = if is_singular_search {
-            (Move::NULL, false, 0, 0, TTFlag::None)
+        let (tt_move, tt_hit, tt_raw_score, tt_depth, tt_flag, tt_raw_eval) = if is_singular_search
+        {
+            (Move::NULL, false, 0, 0, TTFlag::None, None)
         } else {
             let hit = tt.probe_entry(board.hash, depth, alpha, beta, ply);
             if !is_pv && ply > 0 {
@@ -542,7 +574,7 @@ impl SearchWorker {
                     return score;
                 }
             }
-            (hit.mv, hit.hit, hit.score, hit.depth, hit.flag)
+            (hit.mv, hit.hit, hit.score, hit.depth, hit.flag, hit.raw_eval)
         };
 
         // Internal Iterative Reductions (IIR)
@@ -551,40 +583,42 @@ impl SearchWorker {
         }
 
         // Static evaluation & `improving` heuristic (recorded across all interior nodes to prevent stale stack reads)
-        let (static_eval, improving): (Option<i32>, bool) = if in_check {
-            self.eval_stack[ply] = SCORE_NONE;
-            (None, false)
-        } else {
-            let raw_eval = evaluate(board);
-            let se = self.heuristics.correct_eval(board, raw_eval);
-            self.eval_stack[ply] = se;
-            let imp = if ply >= 2 && self.eval_stack[ply - 2] != SCORE_NONE {
-                se > self.eval_stack[ply - 2]
-            } else if ply >= 4 && self.eval_stack[ply - 4] != SCORE_NONE {
-                se > self.eval_stack[ply - 4]
+        let (raw_eval, static_eval, eval, improving): (Option<i32>, Option<i32>, Option<i32>, bool) =
+            if in_check {
+                self.eval_stack[ply] = SCORE_NONE;
+                (None, None, None, false)
             } else {
-                true
+                let raw = tt_raw_eval.unwrap_or_else(|| evaluate(board));
+                let se = self.heuristics.correct_eval(board, raw);
+                self.eval_stack[ply] = se;
+                let imp = if ply >= 2 && self.eval_stack[ply - 2] != SCORE_NONE {
+                    se > self.eval_stack[ply - 2]
+                } else if ply >= 4 && self.eval_stack[ply - 4] != SCORE_NONE {
+                    se > self.eval_stack[ply - 4]
+                } else {
+                    true
+                };
+                let refined = Self::refine_eval_with_tt(se, tt_hit, tt_raw_score, tt_flag);
+                (Some(raw), Some(se), Some(refined), imp)
             };
-            (Some(se), imp)
-        };
 
         // Reverse Futility Pruning, Razoring & Null Move Pruning (non-PV, not in check)
         if !is_singular_search && !is_pv && !in_check && ply > 0 {
-            let static_eval = static_eval.unwrap_or_else(|| unreachable!());
+            let eval = eval.unwrap_or_else(|| unreachable!());
 
             // Reverse Futility Pruning
             if depth <= RFP_MAX_DEPTH && beta.abs() < MATE_THRESHOLD {
                 let rfp_margin = RFP_MARGIN * (depth as i32)
                     - if improving { RFP_IMPROVING_BONUS } else { 0 };
-                if static_eval - rfp_margin >= beta {
-                    return static_eval - rfp_margin;
+                if eval - rfp_margin >= beta {
+                    return eval - rfp_margin;
                 }
             }
 
             // Razoring
             if depth <= RAZOR_MAX_DEPTH
                 && alpha.abs() < MATE_THRESHOLD
-                && static_eval + RAZOR_MARGIN * (depth as i32) <= alpha
+                && eval + RAZOR_MARGIN * (depth as i32) <= alpha
             {
                 let qscore = self.quiesce(
                     board,
@@ -609,7 +643,7 @@ impl SearchWorker {
             if allow_null
                 && depth >= NMP_MIN_DEPTH
                 && beta.abs() < MATE_THRESHOLD
-                && static_eval >= beta
+                && eval >= beta
                 && board.has_non_pawn_material(board.side_to_move)
             {
                 let r: u8 = if depth >= NMP_DEEP_DEPTH {
@@ -647,18 +681,6 @@ impl SearchWorker {
             }
         }
 
-        let mut list = MoveList::new();
-        generate_moves(board, &mut list);
-
-        if list.is_empty() {
-            return if in_check {
-                -MATE_SCORE + (ply as i32)
-            } else {
-                0
-            };
-        }
-
-        let mut scores = [0i32; MAX_MOVES];
         let cont1 = if ply >= 1 {
             self.prev_move_stack[ply - 1]
         } else {
@@ -669,8 +691,8 @@ impl SearchWorker {
         } else {
             None
         };
-        self.heuristics
-            .score_moves(board, &list, &mut scores, tt_move, ply, cont1, cont2);
+        let mut picker =
+            MovePicker::new(tt_move, excluded, ply, &self.heuristics, cont1, cont2);
 
         let mut best_score = -INF;
         let mut best_move = Move::NULL;
@@ -693,7 +715,7 @@ impl SearchWorker {
                 } else {
                     0
                 };
-            static_eval.map(|se| se + fp_margin)
+            eval.map(|e| e + fp_margin)
         } else {
             None
         };
@@ -707,13 +729,10 @@ impl SearchWorker {
             [Move::NULL, Move::NULL]
         };
 
-        let len = list.len();
-        let slice = list.as_mut_slice();
-        for i in 0..len {
-            let mv = MoveHeuristics::pick_next_move(slice, &mut scores, i);
-            if mv == excluded {
-                continue;
-            }
+        let mut move_idx = 0usize;
+        while let Some((mv, is_bad_capture)) = picker.next(board, &self.heuristics) {
+            let current_move_idx = move_idx;
+            move_idx += 1;
             let is_quiet = !mv.is_capture() && !mv.is_promotion();
 
             let want_lmp_fp = can_prune
@@ -724,8 +743,7 @@ impl SearchWorker {
                 && mv != killer_1
                 && mv != killer_2
                 && ((can_lmp && quiets_searched >= lmp_limit)
-                    || (i > 0
-                        && alpha.abs() < MATE_THRESHOLD
+                    || (alpha.abs() < MATE_THRESHOLD
                         && fp_eval_ceiling.is_some_and(|ceil| ceil <= alpha)));
 
             let want_see_prune = !want_lmp_fp
@@ -737,7 +755,7 @@ impl SearchWorker {
                 && if is_quiet {
                     !see_ge(board, mv, see_quiet_threshold)
                 } else {
-                    scores[i] < 0 && !see_ge(board, mv, see_capture_threshold)
+                    is_bad_capture && !see_ge(board, mv, see_capture_threshold)
                 };
 
             let mut extension: u8 = 0;
@@ -796,7 +814,11 @@ impl SearchWorker {
             };
 
             let nodes_before = if ply == 0 { self.nodes } else { 0 };
-            let move_idx_for_search = if is_singular_search { moves_searched } else { i };
+            let move_idx_for_search = if is_singular_search {
+                moves_searched
+            } else {
+                current_move_idx
+            };
             let score = self.search_made_move(
                 board,
                 tt,
@@ -864,6 +886,16 @@ impl SearchWorker {
             }
         }
 
+        if moves_searched == 0 {
+            return if is_singular_search {
+                -INF
+            } else if in_check {
+                -MATE_SCORE + (ply as i32)
+            } else {
+                0
+            };
+        }
+
         if !is_singular_search {
             let flag = if best_score >= beta {
                 TTFlag::Beta
@@ -872,7 +904,7 @@ impl SearchWorker {
             } else {
                 TTFlag::Alpha
             };
-            tt.store(board.hash, depth, best_score, flag, best_move, ply);
+            tt.store(board.hash, depth, best_score, flag, best_move, raw_eval, ply);
             self.maybe_update_corr_history(
                 board,
                 in_check,
