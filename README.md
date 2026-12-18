@@ -44,10 +44,51 @@ Every search and evaluation change is validated against the previous baseline us
 Requires the Rust toolchain (`rustc` / `cargo`, edition 2021+).
 
 ### Native Optimized Build (Recommended — enables AVX2 / BMI2)
+
 ```bash
 RUSTFLAGS="-C target-cpu=native" cargo build --release
-Windows (PowerShell)PowerShell\$env:RUSTFLAGS = "-C target-cpu=native"
+```
+
+### Windows (PowerShell)
+
+```powershell
+\$env:RUSTFLAGS = "-C target-cpu=native"
 cargo build --release
-The compiled binary will be located at target/release/antigravity_chess (or irecaemnsu depending on the package binary name).Usage & UCI Optionsİrecaemnsu implements the standard Universal Chess Interface (UCI) protocol and can be used with any compatible GUI (Cute Chess, Arena, BanksiaGUI, En Croissant, etc.) or CLI tournament manager (fastchess, cutechess-cli).OptionTypeDescriptionHashSpinTransposition table size in MBThreadsSpinNumber of search threadsBuilt-in BenchmarkRun the deterministic position suite to verify build integrity and measure speed (NPS):Bash./irecaemnsu bench
-Versioning & ReleasesPre-compiled binaries and release notes for stable versions are published under the Releases section.License & Attributionİrecaemnsu — including its source code and accompanying NNUE network weights — is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See the LICENSE file for the full text.In short:No closed-source derivatives: Any modified version or project incorporating code or network weights from İrecaemnsu must also be released as open source under the same license (including network/server deployments).Attribution required: Original copyright notices, license text, and a clear record of modifications must be preserved.
-RUSTFLAGS="-C target-cpu=native" cargo build --release
+```
+
+The compiled binary will be located at `target/release/antigravity_chess` (or `irecaemnsu` depending on the package binary name).
+
+---
+
+## Usage & UCI Options
+
+**İrecaemnsu** implements the standard **Universal Chess Interface (UCI)** protocol and can be used with any compatible GUI (Cute Chess, Arena, BanksiaGUI, En Croissant, etc.) or CLI tournament manager (`fastchess`, `cutechess-cli`).
+
+| Option | Type | Description |
+| :--- | :--- | :--- |
+| `Hash` | Spin | Transposition table size in MB |
+| `Threads` | Spin | Number of search threads |
+
+### Built-in Benchmark
+
+Run the deterministic position suite to verify build integrity and measure speed (NPS):
+
+```bash
+./irecaemnsu bench
+```
+
+---
+
+## Versioning & Releases
+
+Pre-compiled binaries and release notes for stable versions are published under the [Releases](https://github.com/GeOfRi0/irecaemnsu/releases) section.
+
+---
+
+## License & Attribution
+
+**İrecaemnsu** — including its source code and accompanying NNUE network weights — is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for the full text.
+
+In short:
+- **No closed-source derivatives:** Any modified version or project incorporating code or network weights from İrecaemnsu must also be released as open source under the same license (including network/server deployments).
+- **Attribution required:** Original copyright notices, license text, and a clear record of modifications must be preserved.
