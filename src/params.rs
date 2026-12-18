@@ -12,6 +12,7 @@ pub(crate) const QSEARCH_MAX_PLY: usize = 32;
 pub(crate) const CHECK_EXT_PLY_MARGIN: usize = 4;
 pub(crate) const RFP_MAX_DEPTH: u8 = 3;
 pub(crate) const RFP_MARGIN: i32 = 85;
+pub(crate) const RFP_IMPROVING_BONUS: i32 = 55;
 pub(crate) const NMP_MIN_DEPTH: u8 = 3;
 pub(crate) const NMP_DEEP_DEPTH: u8 = 6;
 pub(crate) const NMP_DEEP_REDUCTION: u8 = 3;
@@ -21,9 +22,10 @@ pub(crate) const LMR_MIN_MOVE_INDEX: usize = 3;
 pub(crate) const LMR_BASE: f64 = 0.75;
 pub(crate) const LMR_DIVISOR: f64 = 2.25;
 pub(crate) const LMP_MAX_DEPTH: u8 = 3;
-pub(crate) const LMP_QUIET_LIMITS: [usize; 4] = [0, 5, 9, 15];
+pub(crate) const LMP_QUIET_LIMITS: [[usize; 4]; 2] = [[0, 3, 6, 10], [0, 5, 9, 15]];
 pub(crate) const FP_MAX_DEPTH: u8 = 3;
 pub(crate) const FP_MARGINS: [i32; 4] = [0, 180, 320, 480];
+pub(crate) const FP_NOT_IMPROVING_PENALTY: i32 = 40;
 pub(crate) const QUIETS_TRIED_CAP: usize = 64;
 pub(crate) const SMP_SKIP_MIN_DEPTH: u8 = 5;
 pub(crate) const SMP_SKIP_MOD: usize = 4;
@@ -73,6 +75,7 @@ pub(crate) const STABILITY_SCALE_PCT: u128 = 80;
 
 // === Transposition Table ===
 pub const INF: i32 = 32_000;
+pub(crate) const SCORE_NONE: i32 = INF + 1;
 pub const MATE_SCORE: i32 = 30_000;
 pub const MATE_THRESHOLD: i32 = 29_000;
 pub const DEFAULT_TT_MB: usize = 64;

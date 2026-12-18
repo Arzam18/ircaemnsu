@@ -12,12 +12,12 @@ use crate::movegen::{generate_moves, generate_noisy_moves};
 use crate::movepicker::MoveHeuristics;
 use crate::params::{
     ASP_INITIAL_DELTA, ASP_MAX_DELTA, ASP_MIN_DEPTH, ASP_THREAD_MOD, ASP_THREAD_STEP,
-    CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE,
-    LMR_DIVISOR,
-    LMR_MIN_DEPTH, LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION, NMP_MIN_DEPTH,
-    NNUE_PLY_PADDING, NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP, RFP_MARGIN,
-    RFP_MAX_DEPTH, SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT, TIME_CHECK_MASK,
-    WINNING_MATE_STREAK_STOP, WORKER_STACK_SIZE,
+    CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY, LMP_MAX_DEPTH,
+    LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_MIN_DEPTH, LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH,
+    NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION, NMP_MIN_DEPTH, NNUE_PLY_PADDING,
+    NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP, RFP_IMPROVING_BONUS, RFP_MARGIN,
+    RFP_MAX_DEPTH, SCORE_NONE, SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT,
+    TIME_CHECK_MASK, WINNING_MATE_STREAK_STOP, WORKER_STACK_SIZE,
 };
 pub use crate::params::{MAX_SEARCH_PLY, MAX_THREADS};
 use crate::see::see_ge;
@@ -50,6 +50,7 @@ struct SearchWorker {
     pv_length: [usize; MAX_SEARCH_PLY],
     heuristics: MoveHeuristics,
     lmr_table: [[u8; 64]; 64],
+    eval_stack: [i32; MAX_SEARCH_PLY],
 }
 
 impl SearchWorker {
@@ -72,11 +73,13 @@ impl SearchWorker {
             pv_length: [0; MAX_SEARCH_PLY],
             heuristics: MoveHeuristics::new(),
             lmr_table,
+            eval_stack: [SCORE_NONE; MAX_SEARCH_PLY],
         }
     }
 
     fn clear_heuristics(&mut self) {
         self.heuristics.clear();
+        self.eval_stack.fill(SCORE_NONE);
     }
 
     #[inline(always)]
@@ -303,6 +306,7 @@ impl SearchWorker {
         already_gives_check: bool,
         is_pv: bool,
         in_check: bool,
+        improving: bool,
         depth: u8,
         alpha: i32,
         beta: i32,
@@ -334,6 +338,8 @@ impl SearchWorker {
                 let mut r = self.lmr_table[(depth as usize).min(63)][(move_idx + 1).min(63)];
                 if is_pv && r > 1 {
                     r -= 1;
+                } else if !is_pv && !improving {
+                    r = r.saturating_add(1);
                 }
                 let new_depth = (depth - 1).saturating_sub(r).max(1);
                 let mut s = -self.negamax(
@@ -452,16 +458,21 @@ impl SearchWorker {
             }
         }
 
-        // Static evaluation for non-PV, not-in-check interior nodes (reused by RFP, NMP, and FP)
-        let static_eval: Option<i32> = if !is_pv
-            && !in_check
-            && ply > 0
-            && (beta.abs() < MATE_THRESHOLD
-                || (depth <= FP_MAX_DEPTH && alpha.abs() < MATE_THRESHOLD))
-        {
-            Some(evaluate(board))
+        // Static evaluation & `improving` heuristic (recorded across all interior nodes to prevent stale stack reads)
+        let (static_eval, improving): (Option<i32>, bool) = if in_check {
+            self.eval_stack[ply] = SCORE_NONE;
+            (None, false)
         } else {
-            None
+            let se = evaluate(board);
+            self.eval_stack[ply] = se;
+            let imp = if ply >= 2 && self.eval_stack[ply - 2] != SCORE_NONE {
+                se > self.eval_stack[ply - 2]
+            } else if ply >= 4 && self.eval_stack[ply - 4] != SCORE_NONE {
+                se > self.eval_stack[ply - 4]
+            } else {
+                true
+            };
+            (Some(se), imp)
         };
 
         // Reverse Futility Pruning & Null Move Pruning (non-PV, not in check, non-mate beta)
@@ -469,7 +480,9 @@ impl SearchWorker {
             let static_eval = static_eval.unwrap_or_else(|| unreachable!());
 
             // Reverse Futility Pruning
-            if depth <= RFP_MAX_DEPTH && static_eval - RFP_MARGIN * (depth as i32) >= beta {
+            let rfp_margin = RFP_MARGIN * (depth as i32)
+                - if improving { RFP_IMPROVING_BONUS } else { 0 };
+            if depth <= RFP_MAX_DEPTH && static_eval - rfp_margin >= beta {
                 return static_eval;
             }
 
@@ -534,12 +547,18 @@ impl SearchWorker {
         let mut quiets_searched = 0usize;
         let can_lmp = !is_pv && !in_check && ply > 0 && depth <= LMP_MAX_DEPTH;
         let lmp_limit = if can_lmp {
-            LMP_QUIET_LIMITS[depth as usize]
+            LMP_QUIET_LIMITS[improving as usize][depth as usize]
         } else {
             usize::MAX
         };
         let fp_eval_ceiling = if !is_pv && !in_check && ply > 0 && depth <= FP_MAX_DEPTH {
-            static_eval.map(|se| se + FP_MARGINS[depth as usize])
+            let fp_margin = FP_MARGINS[depth as usize]
+                - if !improving {
+                    FP_NOT_IMPROVING_PENALTY * (depth as i32)
+                } else {
+                    0
+                };
+            static_eval.map(|se| se + fp_margin)
         } else {
             None
         };
@@ -586,6 +605,7 @@ impl SearchWorker {
                 already_gives_check,
                 is_pv,
                 in_check,
+                improving,
                 depth,
                 alpha,
                 beta,
@@ -799,6 +819,7 @@ impl SearchWorker {
         self.soft_limit_ms = soft_limit_ms;
         self.hard_limit_ms = hard_limit_ms;
         self.max_nodes = limits.nodes.unwrap_or(u64::MAX);
+        self.eval_stack.fill(SCORE_NONE);
         board.reserve_nnue_capacity(MAX_SEARCH_PLY + NNUE_PLY_PADDING);
 
         let mut root_moves = MoveList::new();
