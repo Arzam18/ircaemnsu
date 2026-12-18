@@ -1,6 +1,6 @@
 # İrcaemnsu
 
-**İrecaemnsu** is an original, open-source UCI chess engine written from scratch in **Rust**, featuring a custom **NNUE** evaluation network and AVX2-accelerated inference.
+**İrcaemnsu** is an original, open-source UCI chess engine written from scratch in **Rust**, featuring a custom **NNUE** evaluation network and AVX2-accelerated inference.
 
 ---
 
@@ -60,7 +60,7 @@ The compiled binary will be located at `target/release/antigravity_chess` (or `i
 
 ## Usage & UCI Options
 
-**İrecaemnsu** implements the standard **Universal Chess Interface (UCI)** protocol and can be used with any compatible GUI (Cute Chess, Arena, BanksiaGUI, En Croissant, etc.) or CLI tournament manager (`fastchess`, `cutechess-cli`).
+**İrcaemnsu** implements the standard **Universal Chess Interface (UCI)** protocol and can be used with any compatible GUI (Cute Chess, Arena, BanksiaGUI, En Croissant, etc.) or CLI tournament manager (`fastchess`, `cutechess-cli`).
 
 | Option | Type | Description |
 | :--- | :--- | :--- |
@@ -72,7 +72,7 @@ The compiled binary will be located at `target/release/antigravity_chess` (or `i
 Run the deterministic position suite to verify build integrity and measure speed (NPS):
 
 ```bash
-./irecaemnsu bench
+./ircaemnsu bench
 ```
 
 ---
@@ -85,7 +85,7 @@ Pre-compiled binaries and release notes for stable versions are published under 
 
 ## License & Attribution
 
-**İrecaemnsu** — including its source code and accompanying NNUE network weights — is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for the full text.
+**İrcaemnsu** — including its source code and accompanying NNUE network weights — is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for the full text.
 
 In short:
 - **No closed-source derivatives:** Any modified version or project incorporating code or network weights from İrecaemnsu must also be released as open source under the same license (including network/server deployments).
