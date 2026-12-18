@@ -13,7 +13,7 @@ use crate::movepicker::{ContKey, MoveHeuristics, MovePicker};
 use crate::params::{
     ASP_INITIAL_DELTA, ASP_MAX_DELTA, ASP_MIN_DEPTH, ASP_THREAD_MOD, ASP_THREAD_STEP,
     CAPTURES_TRIED_CAP, CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY,
-    IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_HIST_DIVISOR,
+    HIST_PRUNE_MARGIN, HIST_PRUNE_MAX_DEPTH, IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_HIST_DIVISOR,
     LMR_MIN_DEPTH, LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEPTH_DIVISOR,
     NMP_EVAL_DIVISOR, NMP_EVAL_MAX_BONUS, NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK,
     PROBCUT_MARGIN, PROBCUT_MIN_DEPTH,
@@ -915,9 +915,19 @@ impl SearchWorker {
             } else {
                 0
             };
+            let want_hist_prune = !is_pv
+                && !in_check
+                && is_quiet
+                && depth <= HIST_PRUNE_MAX_DEPTH
+                && moves_searched > 0
+                && best_score > -MATE_THRESHOLD
+                && mv != tt_move
+                && mv != killer_1
+                && mv != killer_2
+                && quiet_hist < -HIST_PRUNE_MARGIN * (depth as i32);
             self.prev_move_stack[ply] =
                 Some((board.mailbox[mv.from() as usize] as usize, mv.to() as usize));
-            let already_gives_check = if want_lmp_fp || want_see_prune {
+            let already_gives_check = if want_lmp_fp || want_see_prune || want_hist_prune {
                 board.make_move(mv);
                 if !board.in_check() {
                     board.unmake_move(mv);
