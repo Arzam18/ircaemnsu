@@ -9,10 +9,10 @@ use std::time::Instant;
 use crate::board::Board;
 use crate::eval::evaluate;
 use crate::movegen::{generate_moves, generate_noisy_moves};
-use crate::movepicker::MoveHeuristics;
+use crate::movepicker::{ContKey, MoveHeuristics};
 use crate::params::{
     ASP_INITIAL_DELTA, ASP_MAX_DELTA, ASP_MIN_DEPTH, ASP_THREAD_MOD, ASP_THREAD_STEP,
-    CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY, GOOD_CAPTURE_BASE,
+    CAPTURES_TRIED_CAP, CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY,
     IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_MIN_DEPTH,
     LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION,
     NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
@@ -52,6 +52,7 @@ struct SearchWorker {
     heuristics: MoveHeuristics,
     lmr_table: [[u8; 64]; 64],
     eval_stack: [i32; MAX_SEARCH_PLY],
+    prev_move_stack: [ContKey; MAX_SEARCH_PLY],
 }
 
 impl SearchWorker {
@@ -75,12 +76,14 @@ impl SearchWorker {
             heuristics: MoveHeuristics::new(),
             lmr_table,
             eval_stack: [SCORE_NONE; MAX_SEARCH_PLY],
+            prev_move_stack: [None; MAX_SEARCH_PLY],
         }
     }
 
     fn clear_heuristics(&mut self) {
         self.heuristics.clear();
         self.eval_stack.fill(SCORE_NONE);
+        self.prev_move_stack.fill(None);
     }
 
     #[inline(always)]
@@ -504,6 +507,7 @@ impl SearchWorker {
                     NMP_BASE_REDUCTION
                 };
                 let reduced_depth = depth.saturating_sub(1 + r);
+                self.prev_move_stack[ply] = None;
                 board.make_null_move();
                 let null_score = -self.negamax(
                     board,
@@ -544,12 +548,25 @@ impl SearchWorker {
         }
 
         let mut scores = [0i32; MAX_MOVES];
-        self.heuristics.score_moves(board, &list, &mut scores, tt_move, ply);
+        let cont1 = if ply >= 1 {
+            self.prev_move_stack[ply - 1]
+        } else {
+            None
+        };
+        let cont2 = if ply >= 2 {
+            self.prev_move_stack[ply - 2]
+        } else {
+            None
+        };
+        self.heuristics
+            .score_moves(board, &list, &mut scores, tt_move, ply, cont1, cont2);
 
         let mut best_score = -INF;
         let mut best_move = Move::NULL;
         let mut quiets_tried = [Move::NULL; QUIETS_TRIED_CAP];
         let mut quiet_count = 0usize;
+        let mut captures_tried = [Move::NULL; CAPTURES_TRIED_CAP];
+        let mut capture_count = 0usize;
         let mut moves_searched = 0usize;
         let mut quiets_searched = 0usize;
         let can_lmp = !is_pv && !in_check && ply > 0 && depth <= LMP_MAX_DEPTH;
@@ -604,9 +621,11 @@ impl SearchWorker {
                 && if is_quiet {
                     !see_ge(board, mv, see_quiet_threshold)
                 } else {
-                    scores[i] < GOOD_CAPTURE_BASE && !see_ge(board, mv, see_capture_threshold)
+                    scores[i] < 0 && !see_ge(board, mv, see_capture_threshold)
                 };
 
+            self.prev_move_stack[ply] =
+                Some((board.mailbox[mv.from() as usize] as usize, mv.to() as usize));
             let already_gives_check = if want_lmp_fp || want_see_prune {
                 board.make_move(mv);
                 if !board.in_check() {
@@ -656,10 +675,25 @@ impl SearchWorker {
                     if alpha >= beta {
                         if is_quiet {
                             self.heuristics.record_killer(mv, ply);
-                            self.heuristics.update_quiet_history(
-                                board.side_to_move,
+                            self.heuristics.update_quiet_histories(
+                                board,
                                 mv,
                                 &quiets_tried[..quiet_count],
+                                depth,
+                                cont1,
+                                cont2,
+                            );
+                            self.heuristics.update_capture_histories(
+                                board,
+                                None,
+                                &captures_tried[..capture_count],
+                                depth,
+                            );
+                        } else if mv.is_capture() {
+                            self.heuristics.update_capture_histories(
+                                board,
+                                Some(mv),
+                                &captures_tried[..capture_count],
                                 depth,
                             );
                         }
@@ -671,6 +705,9 @@ impl SearchWorker {
             if is_quiet && quiet_count < quiets_tried.len() {
                 quiets_tried[quiet_count] = mv;
                 quiet_count += 1;
+            } else if mv.is_capture() && capture_count < captures_tried.len() {
+                captures_tried[capture_count] = mv;
+                capture_count += 1;
             }
         }
 
@@ -844,6 +881,7 @@ impl SearchWorker {
         self.hard_limit_ms = hard_limit_ms;
         self.max_nodes = limits.nodes.unwrap_or(u64::MAX);
         self.eval_stack.fill(SCORE_NONE);
+        self.prev_move_stack.fill(None);
         board.reserve_nnue_capacity(MAX_SEARCH_PLY + NNUE_PLY_PADDING);
 
         let mut root_moves = MoveList::new();
