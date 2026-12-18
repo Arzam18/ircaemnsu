@@ -71,6 +71,7 @@ pub const CORR_HIST_SIZE: usize = 16_384;
 pub const CORR_HIST_MASK: usize = CORR_HIST_SIZE - 1;
 pub const CORR_HIST_GRAIN: i32 = 256;
 pub const CORR_HIST_MAX: i32 = 16_384;
+pub const CONT_CORR_WEIGHT: i32 = 75;
 
 // === Time Management ===
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 80;
