@@ -136,6 +136,7 @@ impl SearchWorker {
         best_move: Move,
         flag: TTFlag,
         depth: u8,
+        ply: usize,
     ) {
         if !in_check && best_score.abs() < MATE_THRESHOLD {
             let se = static_eval.unwrap_or_else(|| unreachable!());
@@ -150,8 +151,13 @@ impl SearchWorker {
                     TTFlag::None => false,
                 };
                 if bound_ok {
+                    let (prev1, prev2) = if ply >= 2 {
+                        (self.prev_move_stack[ply - 1], self.prev_move_stack[ply - 2])
+                    } else {
+                        (None, None)
+                    };
                     self.heuristics
-                        .update_corr_history(board, se, best_score, depth);
+                        .update_corr_history(board, se, best_score, depth, prev1, prev2);
                 }
             }
         }
@@ -291,9 +297,15 @@ impl SearchWorker {
 
         self.bump_node_counter(node_counters);
 
+        let (prev1, prev2) = if q_ply == 0 && ply >= 2 {
+            (self.prev_move_stack[ply - 1], self.prev_move_stack[ply - 2])
+        } else {
+            (None, None)
+        };
+
         if ply >= MAX_SEARCH_PLY - 1 || q_ply >= QSEARCH_MAX_PLY {
             let raw = evaluate(board);
-            return self.heuristics.correct_eval(board, raw);
+            return self.heuristics.correct_eval(board, raw, prev1, prev2);
         }
 
         let is_pv = beta - alpha > 1;
@@ -311,7 +323,7 @@ impl SearchWorker {
         if !in_check {
             let raw = hit.raw_eval.unwrap_or_else(|| evaluate(board));
             raw_eval = Some(raw);
-            let stand_pat = self.heuristics.correct_eval(board, raw);
+            let stand_pat = self.heuristics.correct_eval(board, raw, prev1, prev2);
             let eval = Self::refine_eval_with_tt(stand_pat, hit.hit, hit.score, hit.flag);
             if eval >= beta {
                 tt.store(board.hash, 0, eval, TTFlag::Beta, Move::NULL, raw_eval, ply);
@@ -593,7 +605,12 @@ impl SearchWorker {
                 (None, None, None, false)
             } else {
                 let raw = tt_raw_eval.unwrap_or_else(|| evaluate(board));
-                let se = self.heuristics.correct_eval(board, raw);
+                let (prev1, prev2) = if ply >= 2 {
+                    (self.prev_move_stack[ply - 1], self.prev_move_stack[ply - 2])
+                } else {
+                    (None, None)
+                };
+                let se = self.heuristics.correct_eval(board, raw, prev1, prev2);
                 self.eval_stack[ply] = se;
                 let imp = if ply >= 2 && self.eval_stack[ply - 2] != SCORE_NONE {
                     se > self.eval_stack[ply - 2]
@@ -999,6 +1016,7 @@ impl SearchWorker {
                 best_move,
                 flag,
                 depth,
+                ply,
             );
         }
 
