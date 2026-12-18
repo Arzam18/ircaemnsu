@@ -14,8 +14,9 @@ use crate::params::{
     ASP_INITIAL_DELTA, ASP_MAX_DELTA, ASP_MIN_DEPTH, ASP_THREAD_MOD, ASP_THREAD_STEP,
     CAPTURES_TRIED_CAP, CHECK_EXT_PLY_MARGIN, FP_MARGINS, FP_MAX_DEPTH, FP_NOT_IMPROVING_PENALTY,
     IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_HIST_DIVISOR,
-    LMR_MIN_DEPTH, LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION,
-    NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, PROBCUT_MARGIN, PROBCUT_MIN_DEPTH,
+    LMR_MIN_DEPTH, LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEPTH_DIVISOR,
+    NMP_EVAL_DIVISOR, NMP_EVAL_MAX_BONUS, NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK,
+    PROBCUT_MARGIN, PROBCUT_MIN_DEPTH,
     QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
     RAZOR_MARGIN, RAZOR_MAX_DEPTH, RFP_IMPROVING_BONUS, RFP_MARGIN, RFP_MAX_DEPTH, SCORE_NONE, SEE_CAPTURE_MARGIN,
     SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SE_BETA_MUL, SE_DEPTH_MARGIN, SE_DOUBLE_MARGIN,
@@ -675,12 +676,9 @@ impl SearchWorker {
                 && eval >= beta
                 && board.has_non_pawn_material(board.side_to_move)
             {
-                let r: u8 = if depth >= NMP_DEEP_DEPTH {
-                    NMP_DEEP_REDUCTION
-                } else {
-                    NMP_BASE_REDUCTION
-                };
-                let reduced_depth = depth.saturating_sub(1 + r);
+                let eval_bonus = ((eval - beta) / NMP_EVAL_DIVISOR).clamp(0, NMP_EVAL_MAX_BONUS) as u8;
+                let r = NMP_BASE_REDUCTION + (depth / NMP_DEPTH_DIVISOR) + eval_bonus;
+                let reduced_depth = depth.saturating_sub(r);
                 self.prev_move_stack[ply] = None;
                 board.make_null_move();
                 let null_score = -self.negamax(
