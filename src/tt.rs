@@ -53,16 +53,6 @@ impl TTFlag {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
-pub struct TTHit {
-    pub cutoff_score: Option<i32>,
-    pub mv: Move,
-    pub score: i32,
-    pub depth: u8,
-    pub flag: TTFlag,
-    pub hit: bool,
-}
-
 #[derive(Default)]
 struct AtomicTTEntry {
     key_xor_data: AtomicU64,
@@ -136,77 +126,33 @@ impl TranspositionTable {
     }
 
     #[inline(always)]
-    pub fn probe_entry(
-        &self,
-        key: u64,
-        depth: u8,
-        alpha: i32,
-        beta: i32,
-        ply: usize,
-    ) -> TTHit {
+    pub fn probe(&self, key: u64, depth: u8, alpha: i32, beta: i32, ply: usize) -> (Option<i32>, Move) {
         let idx = self.index(key);
         let slot = &self.entries[idx];
         let data = slot.data.load(Ordering::Relaxed);
         if data == 0 {
-            return TTHit {
-                cutoff_score: None,
-                mv: Move::NULL,
-                score: 0,
-                depth: 0,
-                flag: TTFlag::None,
-                hit: false,
-            };
+            return (None, Move::NULL);
         }
         let kx = slot.key_xor_data.load(Ordering::Relaxed);
         if (kx ^ data) != key {
-            return TTHit {
-                cutoff_score: None,
-                mv: Move::NULL,
-                score: 0,
-                depth: 0,
-                flag: TTFlag::None,
-                hit: false,
-            };
+            return (None, Move::NULL);
         }
 
         let (best_move, raw_score, entry_depth, flag, _) = unpack_data(data);
         if flag == TTFlag::None {
-            return TTHit {
-                cutoff_score: None,
-                mv: Move::NULL,
-                score: 0,
-                depth: 0,
-                flag: TTFlag::None,
-                hit: false,
-            };
+            return (None, Move::NULL);
         }
 
-        let score = score_from_tt(raw_score as i32, ply);
-        let cutoff_score = if entry_depth >= depth {
+        if entry_depth >= depth {
+            let score = score_from_tt(raw_score as i32, ply);
             match flag {
-                TTFlag::Exact => Some(score),
-                TTFlag::Alpha if score <= alpha => Some(alpha),
-                TTFlag::Beta if score >= beta => Some(beta),
-                _ => None,
+                TTFlag::Exact => return (Some(score), best_move),
+                TTFlag::Alpha if score <= alpha => return (Some(alpha), best_move),
+                TTFlag::Beta if score >= beta => return (Some(beta), best_move),
+                _ => {}
             }
-        } else {
-            None
-        };
-
-        TTHit {
-            cutoff_score,
-            mv: best_move,
-            score,
-            depth: entry_depth,
-            flag,
-            hit: true,
         }
-    }
-
-    #[inline(always)]
-    pub fn probe(&self, key: u64, depth: u8, alpha: i32, beta: i32, ply: usize) -> (Option<i32>, Move) {
-        let h = self.probe_entry(key, depth, alpha, beta, ply);
-        (h.cutoff_score, h.mv)
+        (None, best_move)
     }
 
     #[inline(always)]

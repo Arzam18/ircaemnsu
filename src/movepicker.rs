@@ -101,6 +101,21 @@ impl MoveHeuristics {
         MVV_WEIGHT[victim.index()] * MVV_VICTIM_MULT - (attacker.index() as i32) + promo_bonus
     }
 
+    #[inline(always)]
+    pub fn quiet_history_score(
+        &self,
+        side: usize,
+        piece: usize,
+        from: usize,
+        to: usize,
+        cont1: ContKey,
+        cont2: ContKey,
+    ) -> i32 {
+        let c1 = cont1.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
+        let c2 = cont2.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
+        self.history[side][from][to] + c1 + c2
+    }
+
     pub fn score_moves(
         &self,
         board: &Board,
@@ -145,9 +160,7 @@ impl MoveHeuristics {
                 let from = mv.from() as usize;
                 let to = mv.to() as usize;
                 let piece = board.mailbox[from] as usize;
-                let c1 = cont1.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
-                let c2 = cont2.map_or(0, |p| self.cont_history[cont_index(p, piece, to)] as i32);
-                scores[i] = self.history[side][from][to] + c1 + c2;
+                scores[i] = self.quiet_history_score(side, piece, from, to, cont1, cont2);
             }
         }
     }
