@@ -38,7 +38,7 @@ fn least_valuable_attacker(
     for pt_idx in 0..6 {
         let sub = attackers & board.pieces[base + pt_idx];
         if sub != 0 {
-            return (PieceType::from_index(pt_idx), sub & sub.wrapping_neg());
+            return (PieceType::from_index(pt_idx), sub.isolate_lowest_one());
         }
     }
     (PieceType::King, 0)

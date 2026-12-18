@@ -379,10 +379,7 @@ impl Board {
         }
         let bq =
             self.piece_bb(by_color, PieceType::Bishop) | self.piece_bb(by_color, PieceType::Queen);
-        if (bishop_attacks(sq, occ) & bq) != 0 {
-            return true;
-        }
-        false
+        (bishop_attacks(sq, occ) & bq) != 0
     }
 
     #[inline(always)]
@@ -741,8 +738,7 @@ impl Board {
         let mut recomputed_pieces = [0u64; 12];
         let mut recomputed_occ = [0u64; 2];
 
-        for sq in 0..64 {
-            let p = self.mailbox[sq];
+        for (sq, &p) in self.mailbox.iter().enumerate() {
             if p != NO_PIECE {
                 let piece = Piece::from_u8(p);
                 let bit = 1u64 << sq;

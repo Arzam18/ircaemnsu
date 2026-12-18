@@ -131,8 +131,8 @@ impl Network {
         let mut ft_vec = Vec::with_capacity(NUM_FEATURES);
         for _ in 0..NUM_FEATURES {
             let mut row = Aligned256::zeroed();
-            for j in 0..HIDDEN {
-                row.0[j] = read_i16(RAW_NNUE, &mut offset);
+            for v in row.0.iter_mut() {
+                *v = read_i16(RAW_NNUE, &mut offset);
             }
             ft_vec.push(row);
         }
@@ -142,18 +142,18 @@ impl Network {
             .unwrap_or_else(|_| unreachable!());
 
         let mut ft_biases = Aligned256::zeroed();
-        for j in 0..HIDDEN {
-            ft_biases.0[j] = read_i16(RAW_NNUE, &mut offset);
+        for v in ft_biases.0.iter_mut() {
+            *v = read_i16(RAW_NNUE, &mut offset);
         }
 
         let mut out_weights_stm = [Aligned256::zeroed(); NUM_BUCKETS];
         let mut out_weights_nstm = [Aligned256::zeroed(); NUM_BUCKETS];
-        for b in 0..NUM_BUCKETS {
-            for j in 0..HIDDEN {
-                out_weights_stm[b].0[j] = read_i16(RAW_NNUE, &mut offset);
+        for (ws, wn) in out_weights_stm.iter_mut().zip(out_weights_nstm.iter_mut()) {
+            for v in ws.0.iter_mut() {
+                *v = read_i16(RAW_NNUE, &mut offset);
             }
-            for j in 0..HIDDEN {
-                out_weights_nstm[b].0[j] = read_i16(RAW_NNUE, &mut offset);
+            for v in wn.0.iter_mut() {
+                *v = read_i16(RAW_NNUE, &mut offset);
             }
         }
 

@@ -94,6 +94,69 @@ impl SearchWorker {
     }
 
     #[inline(always)]
+    fn root_move_index(mv: Move) -> usize {
+        ((mv.from() as usize) << 6) | (mv.to() as usize)
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_cutoff_histories(
+        &mut self,
+        board: &Board,
+        mv: Move,
+        is_quiet: bool,
+        ply: usize,
+        depth: u8,
+        quiets_tried: &[Move],
+        captures_tried: &[Move],
+        cont1: ContKey,
+        cont2: ContKey,
+    ) {
+        if is_quiet {
+            self.heuristics.record_killer(mv, ply);
+            self.heuristics
+                .update_quiet_histories(board, mv, quiets_tried, depth, cont1, cont2);
+            self.heuristics
+                .update_capture_histories(board, None, captures_tried, depth);
+        } else if mv.is_capture() {
+            self.heuristics
+                .update_capture_histories(board, Some(mv), captures_tried, depth);
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn maybe_update_corr_history(
+        &mut self,
+        board: &Board,
+        in_check: bool,
+        static_eval: Option<i32>,
+        best_score: i32,
+        best_move: Move,
+        flag: TTFlag,
+        depth: u8,
+    ) {
+        if !in_check && best_score.abs() < MATE_THRESHOLD {
+            let se = static_eval.unwrap_or_else(|| unreachable!());
+            if se.abs() < MATE_THRESHOLD
+                && (best_move == Move::NULL
+                    || (!best_move.is_capture() && !best_move.is_promotion()))
+            {
+                let bound_ok = match flag {
+                    TTFlag::Exact => true,
+                    TTFlag::Beta => best_score > se,
+                    TTFlag::Alpha => best_score < se,
+                    TTFlag::None => false,
+                };
+                if bound_ok {
+                    self.heuristics
+                        .update_corr_history(board, se, best_score, depth);
+                }
+            }
+        }
+    }
+
+    #[inline(always)]
     fn check_limits(&mut self, stop_flag: &AtomicBool, team_stop: &AtomicBool) {
         if self.thread_id == 0 && self.nodes >= self.max_nodes && self.completed_depth >= 1 {
             self.stopped = true;
@@ -754,7 +817,7 @@ impl SearchWorker {
             );
             board.unmake_move(mv);
             if ply == 0 {
-                let idx = ((mv.from() as usize) << 6) | (mv.to() as usize);
+                let idx = Self::root_move_index(mv);
                 self.root_move_nodes[idx] += self.nodes - nodes_before;
             }
 
@@ -776,30 +839,17 @@ impl SearchWorker {
                     }
 
                     if alpha >= beta {
-                        if is_quiet {
-                            self.heuristics.record_killer(mv, ply);
-                            self.heuristics.update_quiet_histories(
-                                board,
-                                mv,
-                                &quiets_tried[..quiet_count],
-                                depth,
-                                cont1,
-                                cont2,
-                            );
-                            self.heuristics.update_capture_histories(
-                                board,
-                                None,
-                                &captures_tried[..capture_count],
-                                depth,
-                            );
-                        } else if mv.is_capture() {
-                            self.heuristics.update_capture_histories(
-                                board,
-                                Some(mv),
-                                &captures_tried[..capture_count],
-                                depth,
-                            );
-                        }
+                        self.update_cutoff_histories(
+                            board,
+                            mv,
+                            is_quiet,
+                            ply,
+                            depth,
+                            &quiets_tried[..quiet_count],
+                            &captures_tried[..capture_count],
+                            cont1,
+                            cont2,
+                        );
                         break;
                     }
                 }
@@ -823,25 +873,15 @@ impl SearchWorker {
                 TTFlag::Alpha
             };
             tt.store(board.hash, depth, best_score, flag, best_move, ply);
-
-            if !in_check && best_score.abs() < MATE_THRESHOLD {
-                let se = static_eval.unwrap_or_else(|| unreachable!());
-                if se.abs() < MATE_THRESHOLD
-                    && (best_move == Move::NULL
-                        || (!best_move.is_capture() && !best_move.is_promotion()))
-                {
-                    let bound_ok = match flag {
-                        TTFlag::Exact => true,
-                        TTFlag::Beta => best_score > se,
-                        TTFlag::Alpha => best_score < se,
-                        TTFlag::None => false,
-                    };
-                    if bound_ok {
-                        self.heuristics
-                            .update_corr_history(board, se, best_score, depth);
-                    }
-                }
-            }
+            self.maybe_update_corr_history(
+                board,
+                in_check,
+                static_eval,
+                best_score,
+                best_move,
+                flag,
+                depth,
+            );
         }
 
         best_score
@@ -914,11 +954,9 @@ impl SearchWorker {
             .map(|c| c.0.load(Ordering::Relaxed))
             .sum();
         let elapsed_ms = self.start_time.elapsed().as_millis();
-        let nps = if elapsed_ms > 0 {
-            (total_nodes as u128 * 1000) / elapsed_ms
-        } else {
-            total_nodes as u128 * 1000
-        };
+        let nps = (total_nodes as u128 * 1000)
+            .checked_div(elapsed_ms)
+            .unwrap_or(total_nodes as u128 * 1000);
 
         let score_str = if best_score.abs() >= MATE_THRESHOLD {
             let plies_to_mate = (MATE_SCORE - best_score.abs()).max(1);
@@ -933,11 +971,15 @@ impl SearchWorker {
         };
 
         let mut pv_str = String::new();
-        for i in 0..self.pv_length[0] {
+        for (i, mv) in self.pv_table[0]
+            .iter()
+            .take(self.pv_length[0])
+            .enumerate()
+        {
             if i > 0 {
                 pv_str.push(' ');
             }
-            pv_str.push_str(&self.pv_table[0][i].to_uci());
+            pv_str.push_str(&mv.to_uci());
         }
         if pv_str.is_empty() {
             pv_str = best_move.to_uci();
@@ -1037,7 +1079,7 @@ impl SearchWorker {
         for d in 1..=max_depth {
             if self.thread_id > 0
                 && d >= SMP_SKIP_MIN_DEPTH
-                && ((d as usize + self.thread_id) % SMP_SKIP_MOD == 0)
+                && (d as usize + self.thread_id).is_multiple_of(SMP_SKIP_MOD)
             {
                 continue;
             }
@@ -1101,7 +1143,7 @@ impl SearchWorker {
                 break;
             }
             let node_tm_scale = if is_timed_game && best_move != Move::NULL {
-                let best_idx = ((best_move.from() as usize) << 6) | (best_move.to() as usize);
+                let best_idx = Self::root_move_index(best_move);
                 compute_node_tm_scale(d, self.root_move_nodes[best_idx], self.nodes)
             } else {
                 1.0

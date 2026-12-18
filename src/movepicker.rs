@@ -101,6 +101,7 @@ impl MoveHeuristics {
         MVV_WEIGHT[victim.index()] * MVV_VICTIM_MULT - (attacker.index() as i32) + promo_bonus
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn score_moves(
         &self,
         board: &Board,
@@ -172,6 +173,7 @@ impl MoveHeuristics {
     }
 
     #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
     pub fn pick_next_move(
         slice: &mut [Move],
         scores: &mut [i32; MAX_MOVES],
@@ -354,7 +356,7 @@ mod tests {
         let good_score = h.history[Color::White.index()][E2 as usize][E4 as usize];
         let bad_score = h.history[Color::White.index()][G1 as usize][F3 as usize];
         assert!(good_score > 0 && good_score <= MAX_HISTORY);
-        assert!(bad_score < 0 && bad_score >= -MAX_HISTORY);
+        assert!((-MAX_HISTORY..0).contains(&bad_score));
 
         h.age_history();
         assert_eq!(
@@ -376,8 +378,10 @@ mod tests {
         let start =
             Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
                 .expect("valid fen");
-        let cont1 = Some((10usize, 63usize));
-        let cont2 = Some((6usize, 0usize));
+        let prev1 = (10usize, 63usize);
+        let prev2 = (6usize, 0usize);
+        let cont1 = Some(prev1);
+        let cont2 = Some(prev2);
         let best = Move::new(G1, F3, MOVE_QUIET);
         let failed = Move::new(B1, C3, MOVE_QUIET);
 
@@ -387,11 +391,11 @@ mod tests {
 
         let best_piece = start.mailbox[G1 as usize] as usize;
         let failed_piece = start.mailbox[B1 as usize] as usize;
-        for prev in [cont1.unwrap(), cont2.unwrap()] {
+        for prev in [prev1, prev2] {
             let b_val = h.cont_history[cont_index(prev, best_piece, F3 as usize)] as i32;
             let f_val = h.cont_history[cont_index(prev, failed_piece, C3 as usize)] as i32;
             assert!(b_val > 0 && b_val <= MAX_HISTORY);
-            assert!(f_val < 0 && f_val >= -MAX_HISTORY);
+            assert!((-MAX_HISTORY..0).contains(&f_val));
         }
 
         let ep_board =

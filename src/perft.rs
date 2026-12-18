@@ -186,7 +186,7 @@ pub const PERFT_SUITE: &[PerftCase] = &[
 
 pub fn run_perft_suite() -> bool {
     println!("================================================================================");
-    println!("{:<36} | {:>13} | {:>13} | {:>9} | {}", "Test Case", "Nodes", "Expected", "Time(ms)", "Status");
+    println!("{:<36} | {:>13} | {:>13} | {:>9} | Status", "Test Case", "Nodes", "Expected", "Time(ms)");
     println!("--------------------------------------------------------------------------------");
 
     let mut all_passed = true;

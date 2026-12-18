@@ -254,7 +254,7 @@ pub fn run_datagen(config: DatagenConfig) -> io::Result<u64> {
                     let elapsed_ms = start_time.elapsed().as_millis() as u64;
                     let prev_ms = last_report_ms.load(Ordering::Relaxed);
 
-                    let should_report = done % 50 == 0
+                    let should_report = done.is_multiple_of(50)
                         || done == cfg.games
                         || (elapsed_ms.saturating_sub(prev_ms) >= 5000
                             && last_report_ms
@@ -284,10 +284,7 @@ pub fn run_datagen(config: DatagenConfig) -> io::Result<u64> {
         match handle.join() {
             Ok(res) => res?,
             Err(_) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
-                    "datagen worker thread panicked",
-                ));
+                return Err(io::Error::other("datagen worker thread panicked"));
             }
         }
     }
