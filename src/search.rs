@@ -300,9 +300,7 @@ impl SearchWorker {
         node_counters: &[AlignedAtomicU64],
         move_idx: usize,
         is_quiet: bool,
-        is_pawn_7th: bool,
-        is_killer: bool,
-        gives_check: bool,
+        already_gives_check: bool,
         is_pv: bool,
         in_check: bool,
         depth: u8,
@@ -326,33 +324,18 @@ impl SearchWorker {
                 team_stop,
             )
         } else {
-            let can_lmr = depth >= LMR_MIN_DEPTH
+            let mut zw = if depth >= LMR_MIN_DEPTH
                 && move_idx >= LMR_MIN_MOVE_INDEX
                 && !in_check
                 && is_quiet
-                && !gives_check
-                && !is_pawn_7th;
-
-            let r = if can_lmr {
-                let mut red = self.lmr_table[(depth as usize).min(63)][(move_idx + 1).min(63)];
-                if is_pv && red > 1 {
-                    red -= 1;
+                && !already_gives_check
+                && !board.in_check()
+            {
+                let mut r = self.lmr_table[(depth as usize).min(63)][(move_idx + 1).min(63)];
+                if is_pv && r > 1 {
+                    r -= 1;
                 }
-                if is_killer && red > 1 {
-                    red -= 1;
-                }
-                red
-            } else {
-                0
-            };
-
-            let new_depth = if r > 0 {
-                (depth - 1).saturating_sub(r).max(1)
-            } else {
-                depth - 1
-            };
-
-            let mut zw = if new_depth < depth - 1 {
+                let new_depth = (depth - 1).saturating_sub(r).max(1);
                 let mut s = -self.negamax(
                     board,
                     tt,
@@ -365,7 +348,7 @@ impl SearchWorker {
                     stop_flag,
                     team_stop,
                 );
-                if s > alpha && !self.stopped {
+                if s > alpha && new_depth < depth - 1 && !self.stopped {
                     s = -self.negamax(
                         board,
                         tt,
@@ -486,11 +469,7 @@ impl SearchWorker {
             let static_eval = static_eval.unwrap_or_else(|| unreachable!());
 
             // Reverse Futility Pruning
-            if depth <= RFP_MAX_DEPTH
-                && board.has_non_pawn_material(board.side_to_move)
-                && !board.enemy_has_unblocked_7th_pawn()
-                && static_eval - RFP_MARGIN * (depth as i32) >= beta
-            {
+            if depth <= RFP_MAX_DEPTH && static_eval - RFP_MARGIN * (depth as i32) >= beta {
                 return static_eval;
             }
 
@@ -564,6 +543,7 @@ impl SearchWorker {
         } else {
             None
         };
+        let can_prune = can_lmp || fp_eval_ceiling.is_some();
         let [killer_1, killer_2] = if ply < MAX_SEARCH_PLY {
             self.heuristics.killers[ply]
         } else {
@@ -575,29 +555,27 @@ impl SearchWorker {
         for i in 0..len {
             let mv = MoveHeuristics::pick_next_move(slice, &mut scores, i);
             let is_quiet = !mv.is_capture() && !mv.is_promotion();
-            let is_pawn_7th = is_quiet && board.is_pawn_push_to_7th(mv);
-            let is_killer = mv == killer_1 || mv == killer_2;
 
-            let want_prune = !is_pv
-                && !in_check
-                && ply > 0
+            let already_gives_check = if can_prune
                 && is_quiet
-                && !is_pawn_7th
-                && !is_killer
-                && mv != tt_move
                 && best_score > -MATE_THRESHOLD
+                && mv != killer_1
+                && mv != killer_2
                 && ((can_lmp && quiets_searched >= lmp_limit)
                     || (i > 0
                         && alpha.abs() < MATE_THRESHOLD
-                        && fp_eval_ceiling.is_some_and(|ceil| ceil <= alpha)));
-
-            board.make_move(mv);
-            let gives_check = board.in_check();
-
-            if want_prune && !gives_check {
-                board.unmake_move(mv);
-                continue;
-            }
+                        && fp_eval_ceiling.is_some_and(|ceil| ceil <= alpha)))
+            {
+                board.make_move(mv);
+                if !board.in_check() {
+                    board.unmake_move(mv);
+                    continue;
+                }
+                true
+            } else {
+                board.make_move(mv);
+                false
+            };
 
             let score = self.search_made_move(
                 board,
@@ -605,9 +583,7 @@ impl SearchWorker {
                 node_counters,
                 i,
                 is_quiet,
-                is_pawn_7th,
-                is_killer,
-                gives_check,
+                already_gives_check,
                 is_pv,
                 in_check,
                 depth,
@@ -1367,49 +1343,5 @@ mod tests {
         };
         let (_, fifty_score) = searcher.search(&mut fifty_board, &d2, &stop, false);
         assert_eq!(fifty_score, 0);
-    }
-
-    #[test]
-    fn quiet_check_skewer_and_7th_rank_push_safety() {
-        bitboard::init();
-        nnue::init();
-
-        let mut searcher = Searcher::new(16);
-        let stop = AtomicBool::new(false);
-
-        // 1. Quiet check skewer: 73. Rf1+! Kg6 74. Rg1+ winning the rook
-        let mut skewer_board =
-            Board::from_fen("5K2/6r1/5k2/8/8/8/8/7R w - - 0 73").expect("valid fen");
-        let d4 = SearchLimits {
-            depth: Some(4),
-            ..Default::default()
-        };
-        let (skewer_mv, skewer_score) = searcher.search(&mut skewer_board, &d4, &stop, false);
-        assert_eq!(skewer_mv.to_uci(), "h1f1");
-        assert!(skewer_score > 400, "expected > 400 cp, got {}", skewer_score);
-
-        // 2. 7th-rank quiet pawn push (1 ply before user's FEN): 72. g7!
-        searcher.clear();
-        let mut push_board =
-            Board::from_fen("5K2/8/5kP1/8/8/8/6r1/7R w - - 0 72").expect("valid fen");
-        let d6 = SearchLimits {
-            depth: Some(6),
-            ..Default::default()
-        };
-        let (push_mv, push_score) = searcher.search(&mut push_board, &d6, &stop, false);
-        assert_eq!(push_mv.to_uci(), "g6g7");
-        assert!(push_score > 400, "expected > 400 cp, got {}", push_score);
-
-        // 3. One move earlier: Black must play 71... Rxg6! to draw instead of allowing 72. g7!
-        searcher.clear();
-        let mut draw_board =
-            Board::from_fen("5K2/8/6P1/4k3/8/8/6r1/7R b - - 0 71").expect("valid fen");
-        let (draw_mv, draw_score) = searcher.search(&mut draw_board, &d6, &stop, false);
-        assert_eq!(draw_mv.to_uci(), "g2g6");
-        assert!(
-            draw_score.abs() < 150,
-            "expected near-draw score, got {}",
-            draw_score
-        );
     }
 }

@@ -3,15 +3,13 @@
 
 use std::fmt;
 
-use crate::bitboard::{
-    bishop_attacks, king_attacks, knight_attacks, pawn_attacks, rook_attacks, RANK_2, RANK_7,
-};
+use crate::bitboard::{bishop_attacks, king_attacks, knight_attacks, pawn_attacks, rook_attacks};
 use crate::nnue::{AccMeta, Accumulator, DirtyPiece};
 use crate::types::{
-    algebraic_to_square, piece_type_from_u8, rank_of, square_of, square_to_algebraic, Bitboard,
-    Color, Move, Piece, PieceType, A1, A8, BK_CASTLE, BQ_CASTLE, CASTLING_RIGHTS_MASK, D1, D8,
-    E1, E8, F1, F8, H1, H8, MOVE_DOUBLE_PAWN_PUSH, MOVE_EP_CAPTURE, MOVE_KING_CASTLE,
-    MOVE_QUEEN_CASTLE, NO_PIECE, NO_SQUARE, WK_CASTLE, WQ_CASTLE,
+    algebraic_to_square, piece_type_from_u8, square_of, square_to_algebraic, Bitboard, Color,
+    Move, Piece, PieceType, A1, A8, BK_CASTLE, BQ_CASTLE, CASTLING_RIGHTS_MASK, D1, D8, E1, E8,
+    F1, F8, H1, H8, MOVE_DOUBLE_PAWN_PUSH, MOVE_EP_CAPTURE, MOVE_KING_CASTLE, MOVE_QUEEN_CASTLE,
+    NO_PIECE, NO_SQUARE, WK_CASTLE, WQ_CASTLE,
 };
 use crate::zobrist::ZOBRIST;
 
@@ -657,38 +655,7 @@ impl Board {
     pub fn has_non_pawn_material(&self, color: Color) -> bool {
         let pawns_and_king =
             self.piece_bb(color, PieceType::Pawn) | self.piece_bb(color, PieceType::King);
-        (self.occupancies[color.index()] & !pawns_and_king) != 0
-    }
-
-    /// Returns `true` if `mv` (on the current board before `make_move`) pushes a pawn to its 7th rank
-    /// (rank index 6 for White, rank index 1 for Black).
-    #[inline(always)]
-    pub fn is_pawn_push_to_7th(&self, mv: Move) -> bool {
-        let from = mv.from() as usize;
-        let piece = self.mailbox[from];
-        if piece == NO_PIECE || piece_type_from_u8(piece) != PieceType::Pawn {
-            return false;
-        }
-        let to_rank = rank_of(mv.to() as usize);
-        match self.side_to_move {
-            Color::White => to_rank == 6,
-            Color::Black => to_rank == 1,
-        }
-    }
-
-    /// Returns `true` if the opponent currently has an unblocked pawn on its 7th rank
-    /// (poised for an immediate quiet promotion on the next ply).
-    #[inline(always)]
-    pub fn enemy_has_unblocked_7th_pawn(&self) -> bool {
-        let empty = !self.all_occupied;
-        match self.side_to_move {
-            Color::White => {
-                (((self.piece_bb(Color::Black, PieceType::Pawn) & RANK_2) >> 8) & empty) != 0
-            }
-            Color::Black => {
-                (((self.piece_bb(Color::White, PieceType::Pawn) & RANK_7) << 8) & empty) != 0
-            }
-        }
+        (self.occupancies[color.index()] ^ pawns_and_king) != 0
     }
 
     #[inline]
