@@ -14,9 +14,11 @@ pub(crate) const SE_MIN_DEPTH: u8 = 8;
 pub(crate) const SE_DEPTH_MARGIN: u8 = 3;
 pub(crate) const SE_BETA_MUL: i32 = 2;
 pub(crate) const IIR_MIN_DEPTH: u8 = 4;
-pub(crate) const RFP_MAX_DEPTH: u8 = 3;
+pub(crate) const RFP_MAX_DEPTH: u8 = 7;
 pub(crate) const RFP_MARGIN: i32 = 85;
-pub(crate) const RFP_IMPROVING_BONUS: i32 = 55;
+pub(crate) const RFP_IMPROVING_BONUS: i32 = 45;
+pub(crate) const RAZOR_MAX_DEPTH: u8 = 2;
+pub(crate) const RAZOR_MARGIN: i32 = 300;
 pub(crate) const NMP_MIN_DEPTH: u8 = 3;
 pub(crate) const NMP_DEEP_DEPTH: u8 = 6;
 pub(crate) const NMP_DEEP_REDUCTION: u8 = 3;
@@ -25,8 +27,11 @@ pub(crate) const LMR_MIN_DEPTH: u8 = 3;
 pub(crate) const LMR_MIN_MOVE_INDEX: usize = 3;
 pub(crate) const LMR_BASE: f64 = 0.75;
 pub(crate) const LMR_DIVISOR: f64 = 2.25;
-pub(crate) const LMP_MAX_DEPTH: u8 = 3;
-pub(crate) const LMP_QUIET_LIMITS: [[usize; 4]; 2] = [[0, 3, 6, 10], [0, 5, 9, 15]];
+pub(crate) const LMP_MAX_DEPTH: u8 = 6;
+pub(crate) const LMP_QUIET_LIMITS: [[usize; 7]; 2] = [
+    [0, 3, 6, 10, 15, 21, 28],
+    [0, 5, 9, 15, 23, 33, 45],
+];
 pub(crate) const FP_MAX_DEPTH: u8 = 3;
 pub(crate) const FP_MARGINS: [i32; 4] = [0, 180, 320, 480];
 pub(crate) const FP_NOT_IMPROVING_PENALTY: i32 = 40;

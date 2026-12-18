@@ -16,7 +16,7 @@ use crate::params::{
     IIR_MIN_DEPTH, LMP_MAX_DEPTH, LMP_QUIET_LIMITS, LMR_BASE, LMR_DIVISOR, LMR_MIN_DEPTH,
     LMR_MIN_MOVE_INDEX, MAX_ITER_DEPTH, NMP_BASE_REDUCTION, NMP_DEEP_DEPTH, NMP_DEEP_REDUCTION,
     NMP_MIN_DEPTH, NNUE_PLY_PADDING, NODE_FLUSH_MASK, QSEARCH_MAX_PLY, QUIETS_TRIED_CAP,
-    RFP_IMPROVING_BONUS, RFP_MARGIN, RFP_MAX_DEPTH, SCORE_NONE, SEE_CAPTURE_MARGIN,
+    RAZOR_MARGIN, RAZOR_MAX_DEPTH, RFP_IMPROVING_BONUS, RFP_MARGIN, RFP_MAX_DEPTH, SCORE_NONE, SEE_CAPTURE_MARGIN,
     SEE_PRUNE_MAX_DEPTH, SEE_QUIET_MARGIN, SE_BETA_MUL, SE_DEPTH_MARGIN, SE_MIN_DEPTH,
     SMP_SKIP_MIN_DEPTH, SMP_SKIP_MOD, SOFT_LIMIT_STOP_PCT, TIME_CHECK_MASK,
     WINNING_MATE_STREAK_STOP, WORKER_STACK_SIZE,
@@ -502,20 +502,47 @@ impl SearchWorker {
             (Some(se), imp)
         };
 
-        // Reverse Futility Pruning & Null Move Pruning (non-PV, not in check, non-mate beta)
-        if !is_singular_search && !is_pv && !in_check && ply > 0 && beta.abs() < MATE_THRESHOLD {
+        // Reverse Futility Pruning, Razoring & Null Move Pruning (non-PV, not in check)
+        if !is_singular_search && !is_pv && !in_check && ply > 0 {
             let static_eval = static_eval.unwrap_or_else(|| unreachable!());
 
             // Reverse Futility Pruning
-            let rfp_margin = RFP_MARGIN * (depth as i32)
-                - if improving { RFP_IMPROVING_BONUS } else { 0 };
-            if depth <= RFP_MAX_DEPTH && static_eval - rfp_margin >= beta {
-                return static_eval;
+            if depth <= RFP_MAX_DEPTH && beta.abs() < MATE_THRESHOLD {
+                let rfp_margin = RFP_MARGIN * (depth as i32)
+                    - if improving { RFP_IMPROVING_BONUS } else { 0 };
+                if static_eval - rfp_margin >= beta {
+                    return static_eval - rfp_margin;
+                }
+            }
+
+            // Razoring
+            if depth <= RAZOR_MAX_DEPTH
+                && alpha.abs() < MATE_THRESHOLD
+                && static_eval + RAZOR_MARGIN * (depth as i32) <= alpha
+            {
+                let qscore = self.quiesce(
+                    board,
+                    tt,
+                    node_counters,
+                    alpha,
+                    alpha + 1,
+                    ply,
+                    0,
+                    stop_flag,
+                    team_stop,
+                );
+                if self.stopped {
+                    return 0;
+                }
+                if qscore <= alpha {
+                    return qscore;
+                }
             }
 
             // Null Move Pruning
             if allow_null
                 && depth >= NMP_MIN_DEPTH
+                && beta.abs() < MATE_THRESHOLD
                 && static_eval >= beta
                 && board.has_non_pawn_material(board.side_to_move)
             {
@@ -625,7 +652,9 @@ impl SearchWorker {
 
             let want_lmp_fp = can_prune
                 && is_quiet
+                && moves_searched > 0
                 && best_score > -MATE_THRESHOLD
+                && mv != tt_move
                 && mv != killer_1
                 && mv != killer_2
                 && ((can_lmp && quiets_searched >= lmp_limit)
