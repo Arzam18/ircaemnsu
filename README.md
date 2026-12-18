@@ -1,6 +1,22 @@
-# İrcaemnsu
+<div align="center">
 
-**İrcaemnsu** is an original, open-source UCI chess engine written from scratch in **Rust**, featuring a custom **NNUE** evaluation network and AVX2-accelerated inference.
+# ♟️ İrcaemnsu
+
+**An original, open-source UCI chess engine written from scratch in Rust**  
+*Featuring a custom AVX2-accelerated NNUE evaluation network and modern search architecture.*
+
+[![Language: Rust](https://img.shields.io/badge/Language-Rust-orange.svg?style=flat-square&logo=rust)](https://www.rust-lang.org/)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg?style=flat-square)](LICENSE)
+[![Protocol: UCI](https://img.shields.io/badge/Protocol-UCI-brightgreen.svg?style=flat-square)](https://www.chessprogramming.org/UCI)
+[![Releases](https://img.shields.io/github/v/release/GeOfRi0/ircaemnsu?include_prereleases&style=flat-square&label=Latest%20Release)](https://github.com/GeOfRi0/ircaemnsu/releases)
+
+</div>
+
+---
+
+## Overview
+
+**İrcaemnsu** is a standalone, scratch-built chess engine developed in **Rust**. It combines a high-speed Principal Variation Search (PVS) framework with a custom-trained **NNUE** (Efficiently Updatable Neural Network) evaluation running on hand-tuned **AVX2** SIMD paths.
 
 ---
 
@@ -8,14 +24,14 @@
 
 ### Evaluation (NNUE)
 - **Network Architecture (`v0.10.x`):** Perspective NNUE with **1024 hidden layer neurons** and **10 mirrored king buckets** (`ChessBucketsMirrored`), packaged in a `~15.76 MB` quantized weight file.
-- **SIMD Optimization:** Hand-tuned **AVX2** hot paths for incremental accumulator updates and **Finny Tables** for fast king-bucket refreshes.
+- **SIMD Acceleration:** Hand-tuned **AVX2** hot paths for incremental accumulator updates and **Finny Tables** for fast king-bucket refreshes.
 - **Evaluation Caching:** Transposition Table `raw_eval` caching to avoid redundant neural network evaluations on TT hits.
 - **Training Pipeline:** Trained from scratch using **Bullet** on publicly available Stockfish datasets, with a dedicated self-play data generation pipeline planned for future iterations.
 
 ### Search
-- **Core Framework:** Iterative deepening, Aspiration Windows, and Principal Variation Search (PVS / Negamax).
-- **Transposition Table:** Lockless / configurable hash table (`Hash` UCI option) storing bounds, depth, best move, and raw static evaluation.
-- **Move Ordering:**
+- **Core Framework:** Iterative Deepening, Aspiration Windows, and Principal Variation Search (PVS / Negamax).
+- **Transposition Table:** Configurable hash table (`Hash` UCI option) storing bounds, depth, best move, and raw static evaluation.
+- **Staged Move Ordering (`MovePicker`):**
   - Transposition Table move priority
   - MVV-LVA combined with Capture History
   - Static Exchange Evaluation (SEE) separation for good and bad captures
@@ -41,7 +57,7 @@ Every search and evaluation change is validated against the previous baseline us
 
 Requires the Rust toolchain (`rustc` / `cargo`, edition 2021+).
 
-### Native Optimized Build (Recommended — enables AVX2 / BMI2)
+### Linux / macOS (Native AVX2 / BMI2)
 
 ```bash
 RUSTFLAGS="-C target-cpu=native" cargo build --release
@@ -50,17 +66,17 @@ RUSTFLAGS="-C target-cpu=native" cargo build --release
 ### Windows (PowerShell)
 
 ```powershell
-\$env:RUSTFLAGS = "-C target-cpu=native"
+$env:RUSTFLAGS = "-C target-cpu=native"
 cargo build --release
 ```
 
-The compiled binary will be located at `target/release/antigravity_chess` (or `irecaemnsu` depending on the package binary name).
+The compiled executable will be generated at `target/release/ircaemnsu` (or `ircaemnsu.exe` on Windows).
 
 ---
 
 ## Usage & UCI Options
 
-**İrcaemnsu** implements the standard **Universal Chess Interface (UCI)** protocol and can be used with any compatible GUI (Cute Chess, Arena, BanksiaGUI, En Croissant, etc.) or CLI tournament manager (`fastchess`, `cutechess-cli`).
+**İrcaemnsu** implements the standard **Universal Chess Interface (UCI)** protocol and works with any compatible GUI (Cute Chess, Arena, BanksiaGUI, En Croissant, etc.) or CLI tournament manager (`fastchess`, `cutechess-cli`).
 
 | Option | Type | Description |
 | :--- | :--- | :--- |
@@ -79,7 +95,8 @@ Run the deterministic position suite to verify build integrity and measure speed
 
 ## Versioning & Releases
 
-Pre-compiled binaries and release notes for stable versions are published under the [Releases](https://github.com/GeOfRi0/irecaemnsu/releases) section.
+Pre-compiled binaries, accompanying NNUE weights, and release notes are published under the [Releases](https://github.com/GeOfRi0/ircaemnsu/releases) section.  
+*Note: Early development archives (`v0.2` – `v0.10.1`) were developed under the internal codename Antigravity.*
 
 ---
 
@@ -88,5 +105,5 @@ Pre-compiled binaries and release notes for stable versions are published under 
 **İrcaemnsu** — including its source code and accompanying NNUE network weights — is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for the full text.
 
 In short:
-- **No closed-source derivatives:** Any modified version or project incorporating code or network weights from İrecaemnsu must also be released as open source under the same license (including network/server deployments).
+- **No closed-source derivatives:** Any modified version or project incorporating code or network weights from **İrcaemnsu** must also be released as open source under the same license (including network/server deployments).
 - **Attribution required:** Original copyright notices, license text, and a clear record of modifications must be preserved.
