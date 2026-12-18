@@ -23,10 +23,13 @@ pub(crate) const NMP_MIN_DEPTH: u8 = 3;
 pub(crate) const NMP_DEEP_DEPTH: u8 = 6;
 pub(crate) const NMP_DEEP_REDUCTION: u8 = 3;
 pub(crate) const NMP_BASE_REDUCTION: u8 = 2;
+pub const PROBCUT_MIN_DEPTH: u8 = 5;
+pub const PROBCUT_MARGIN: i32 = 200;
 pub(crate) const LMR_MIN_DEPTH: u8 = 3;
 pub(crate) const LMR_MIN_MOVE_INDEX: usize = 3;
 pub(crate) const LMR_BASE: f64 = 0.75;
 pub(crate) const LMR_DIVISOR: f64 = 2.25;
+pub const LMR_HIST_DIVISOR: i32 = 12_288;
 pub(crate) const LMP_MAX_DEPTH: u8 = 6;
 pub(crate) const LMP_QUIET_LIMITS: [[usize; 7]; 2] = [
     [0, 3, 6, 10, 15, 21, 28],
