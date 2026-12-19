@@ -433,6 +433,7 @@ impl SearchWorker {
         is_pv: bool,
         in_check: bool,
         improving: bool,
+        cut_node: bool,
         depth: u8,
         extension: i8,
         alpha: i32,
@@ -452,6 +453,7 @@ impl SearchWorker {
                 -alpha,
                 ply + 1,
                 true,
+                if is_pv { false } else { !cut_node },
                 stop_flag,
                 team_stop,
             )
@@ -469,6 +471,9 @@ impl SearchWorker {
                 } else if !is_pv && !improving {
                     r += 1;
                 }
+                if cut_node {
+                    r += 2;
+                }
                 r -= quiet_hist / LMR_HIST_DIVISOR;
                 let r = r.max(0) as u8;
                 let new_depth = child_depth.saturating_sub(r).max(1);
@@ -480,6 +485,7 @@ impl SearchWorker {
                     -alpha - 1,
                     -alpha,
                     ply + 1,
+                    true,
                     true,
                     stop_flag,
                     team_stop,
@@ -494,6 +500,7 @@ impl SearchWorker {
                         -alpha,
                         ply + 1,
                         true,
+                        !cut_node,
                         stop_flag,
                         team_stop,
                     );
@@ -509,6 +516,7 @@ impl SearchWorker {
                     -alpha,
                     ply + 1,
                     true,
+                    !cut_node,
                     stop_flag,
                     team_stop,
                 )
@@ -524,6 +532,7 @@ impl SearchWorker {
                     -alpha,
                     ply + 1,
                     true,
+                    false,
                     stop_flag,
                     team_stop,
                 );
@@ -543,6 +552,7 @@ impl SearchWorker {
         beta: i32,
         ply: usize,
         allow_null: bool,
+        cut_node: bool,
         stop_flag: &AtomicBool,
         team_stop: &AtomicBool,
     ) -> i32 {
@@ -690,6 +700,7 @@ impl SearchWorker {
                     -beta + 1,
                     ply + 1,
                     false,
+                    !cut_node,
                     stop_flag,
                     team_stop,
                 );
@@ -756,6 +767,7 @@ impl SearchWorker {
                                 -pc_beta + 1,
                                 ply + 1,
                                 true,
+                                !cut_node,
                                 stop_flag,
                                 team_stop,
                             );
@@ -877,6 +889,7 @@ impl SearchWorker {
                     s_beta,
                     ply,
                     false,
+                    cut_node,
                     stop_flag,
                     team_stop,
                 );
@@ -960,6 +973,7 @@ impl SearchWorker {
                 is_pv,
                 in_check,
                 improving,
+                cut_node,
                 depth,
                 extension,
                 alpha,
@@ -1077,6 +1091,7 @@ impl SearchWorker {
                 beta,
                 0,
                 true,
+                false,
                 stop_flag,
                 team_stop,
             );
@@ -1251,7 +1266,7 @@ impl SearchWorker {
 
             self.iter_depth = d;
             let score = if d < ASP_MIN_DEPTH || best_score.abs() >= MATE_THRESHOLD {
-                self.negamax(board, tt, node_counters, d, -INF, INF, 0, true, stop_flag, team_stop)
+                self.negamax(board, tt, node_counters, d, -INF, INF, 0, true, false, stop_flag, team_stop)
             } else {
                 self.search_aspiration_window(
                     board,
