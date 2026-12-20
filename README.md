@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" alt="ircaemnsu logo" width="220" />---
+<img src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" alt="ircaemnsu logo" width="220" />
 
 ## Overview
 
