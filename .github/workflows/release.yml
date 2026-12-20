@@ -8,6 +8,9 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -34,7 +37,7 @@ jobs:
         env:
           RUSTFLAGS: "-C target-cpu=x86-64-v3"
         run: |
-          cargo build --release
+          cargo build --release --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "target\release\ircaemnsu.exe" "dist\ircaemnsu-$env:APP_VERSION-x86-64-avx2.exe" -Force
 
@@ -43,9 +46,18 @@ jobs:
         env:
           RUSTFLAGS: "-C target-cpu=x86-64-v2"
         run: |
-          cargo build --release
+          cargo build --release --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "target\release\ircaemnsu.exe" "dist\ircaemnsu-$env:APP_VERSION-x86-64-modern.exe" -Force
+
+      - name: Verify executable (UCI handshake)
+        shell: pwsh
+        run: |
+          $out = "uci`nquit" | .\dist\ircaemnsu-$env:APP_VERSION-x86-64-modern.exe
+          $out | Write-Host
+          if (-not ($out -match "uciok")) {
+            throw "UCI dogrulamasi basarisiz: uciok alinamadi."
+          }
 
       - name: Upload Windows binaries
         uses: actions/upload-artifact@v4
