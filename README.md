@@ -91,6 +91,16 @@ Pre-compiled binaries, accompanying NNUE weights, and release notes are publishe
 
 **İrcaemnsu** — including its source code and accompanying NNUE network weights — is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](LICENSE) file for the full text.
 
+---
+
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers & Reviewers:** Project maintainer ([GeOfRi0](https://github.com/GeOfRi0))
+- **Approvers:** Project maintainer ([GeOfRi0](https://github.com/GeOfRi0))
+- **Privacy:** **İrcaemnsu** is a standalone, offline UCI chess engine. It does not access the internet, collect user data, or send any telemetry.
+
 In short:
 - **No closed-source derivatives:** Any modified version or project incorporating code or network weights from **İrcaemnsu** must also be released as open source under the same license (including network/server deployments).
 - **Attribution required:** Original copyright notices, license text, and a clear record of modifications must be preserved.
