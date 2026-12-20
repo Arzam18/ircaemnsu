@@ -2,7 +2,7 @@
 <div align="center">
 
 <img src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" alt="ircaemnsu logo" width="220" />
-# ♟️ İrcaemnsu
+# İrcaemnsu
 
 **An original, open-source UCI chess engine written from scratch in Rust**  
 *Featuring a custom AVX2-accelerated NNUE evaluation network and modern search architecture.*
