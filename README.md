@@ -6,7 +6,6 @@
 
 **İrcaemnsu** is a standalone, scratch-built chess engine developed in **Rust**. It combines a high-speed Principal Variation Search (PVS) framework with a custom-trained **NNUE** (Efficiently Updatable Neural Network) evaluation running on hand-tuned **AVX2** SIMD paths.
 
----
 
 ## Architecture & Features
 
