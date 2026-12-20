@@ -1,0 +1,55 @@
+name: Release Windows Builds
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Read version from Cargo.toml
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path "Cargo.toml" -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          echo "APP_VERSION=$version" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+      - name: Build AVX2 (x86-64-v3)
+        shell: pwsh
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64-v3"
+        run: |
+          cargo build --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "target\release\ircaemnsu.exe" "dist\ircaemnsu-$env:APP_VERSION-x86-64-avx2.exe" -Force
+
+      - name: Build Modern (x86-64-v2)
+        shell: pwsh
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64-v2"
+        run: |
+          cargo build --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "target\release\ircaemnsu.exe" "dist\ircaemnsu-$env:APP_VERSION-x86-64-modern.exe" -Force
+
+      - name: Upload Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ircaemnsu-windows-x64
+          path: dist/*.exe
+          if-no-files-found: error
