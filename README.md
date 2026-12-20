@@ -1,5 +1,7 @@
+<img width="1024" height="1024" alt="cfedba95-775e-4109-82ef-33236a747bce" src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" />
 <div align="center">
 
+<img src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" alt="ircaemnsu logo" width="220" />
 # ♟️ İrcaemnsu
 
 **An original, open-source UCI chess engine written from scratch in Rust**  
