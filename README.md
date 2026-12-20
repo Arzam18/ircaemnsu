@@ -1,20 +1,6 @@
-<img width="1024" height="1024" alt="cfedba95-775e-4109-82ef-33236a747bce" src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" />
 <div align="center">
 
-<img src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" alt="ircaemnsu logo" width="220" />
-# İrcaemnsu
-
-**An original, open-source UCI chess engine written from scratch in Rust**  
-*Featuring a custom AVX2-accelerated NNUE evaluation network and modern search architecture.*
-
-[![Language: Rust](https://img.shields.io/badge/Language-Rust-orange.svg?style=flat-square&logo=rust)](https://www.rust-lang.org/)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg?style=flat-square)](LICENSE)
-[![Protocol: UCI](https://img.shields.io/badge/Protocol-UCI-brightgreen.svg?style=flat-square)](https://www.chessprogramming.org/UCI)
-[![Releases](https://img.shields.io/github/v/release/GeOfRi0/ircaemnsu?include_prereleases&style=flat-square&label=Latest%20Release)](https://github.com/GeOfRi0/ircaemnsu/releases)
-
-</div>
-
----
+<img src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" alt="ircaemnsu logo" width="220" />---
 
 ## Overview
 
