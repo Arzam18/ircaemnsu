@@ -16,7 +16,7 @@ use crate::search::{
 use crate::tt::DEFAULT_TT_MB;
 use crate::types::{parse_uci_move, MoveList};
 
-const ENGINE_NAME: &str = "Irecaemnsu 0.10.2";
+const ENGINE_NAME: &str = "ircaemnsu 0.11.0";
 const ENGINE_AUTHOR: &str = "GeOfRi0";
 
 struct UciState {

@@ -38,8 +38,8 @@ pub(crate) const LMP_QUIET_LIMITS: [[usize; 7]; 2] = [
     [0, 3, 6, 10, 15, 21, 28],
     [0, 5, 9, 15, 23, 33, 45],
 ];
-pub(crate) const FP_MAX_DEPTH: u8 = 3;
-pub(crate) const FP_MARGINS: [i32; 4] = [0, 180, 320, 480];
+pub(crate) const FP_MAX_DEPTH: u8 = 6;
+pub(crate) const FP_MARGINS: [i32; 7] = [0, 150, 280, 410, 540, 670, 800];
 pub(crate) const FP_NOT_IMPROVING_PENALTY: i32 = 40;
 pub(crate) const SEE_PRUNE_MAX_DEPTH: u8 = 8;
 pub(crate) const SEE_QUIET_MARGIN: i32 = -20;

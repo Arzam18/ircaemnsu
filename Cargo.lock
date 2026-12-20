@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "ircaemnsu"
-version = "0.10.2"
+version = "0.11.0"
