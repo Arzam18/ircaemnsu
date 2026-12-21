@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462" alt="ircaemnsu logo" width="220" />
+  <img src="[https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462](https://github.com/user-attachments/assets/f292b9c7-1ce3-4c00-b820-3efae6fb2462)" alt="ircaemnsu logo" width="220" />
 </div>
 
 # ircaemnsu
@@ -31,7 +31,29 @@ Requires Rust (`rustc` / `cargo`, edition 2021+).
 Linux / macOS:
 ```bash
 RUSTFLAGS="-C target-cpu=native" cargo build --release
-Windows (PowerShell):PowerShell\$env:RUSTFLAGS = "-C target-cpu=native"
+```
+
+Windows (PowerShell):
+```powershell
+$env:RUSTFLAGS = "-C target-cpu=native"
 cargo build --release
-The binary is written to target/release/ircaemnsu (ircaemnsu.exe on Windows). Pre-built Windows x64 binaries (AVX2 and Modern, with embedded NNUE weights) are available under Releases.UCI OptionsOptionTypeDescriptionHashSpinTransposition table size in MBThreadsSpinNumber of search threadsMove OverheadSpinTime buffer in ms to prevent time lossesRun the built-in benchmark:Bash./ircaemnsu bench
-Licenseircaemnsu (source code and NNUE weights) is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See LICENSE for details.
+```
+
+The binary is written to `target/release/ircaemnsu` (`ircaemnsu.exe` on Windows). Pre-built Windows x64 binaries (AVX2 and Modern, with embedded NNUE weights) are available under [Releases](https://github.com/GeOfRi0/ircaemnsu/releases).
+
+## UCI Options
+
+| Option | Type | Description |
+| :--- | :--- | :--- |
+| `Hash` | Spin | Transposition table size in MB |
+| `Threads` | Spin | Number of search threads |
+| `Move Overhead` | Spin | Time buffer in ms to prevent time losses |
+
+Run the built-in benchmark:
+```bash
+./ircaemnsu bench
+```
+
+## License
+
+`ircaemnsu` (source code and NNUE weights) is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE) for details.
