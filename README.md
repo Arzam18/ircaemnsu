@@ -43,7 +43,7 @@ Every search and evaluation change is tested against the previous baseline using
 
 ## Building from Source
 
-Requires the Rust toolchain (`rustc` / `cargo`, edition 2021+). Because `ircaemnsu` has zero external crates, it builds completely offline.
+Requires the Rust toolchain (`rustc` / `cargo`, edition 2021+). `ircaemnsu` has zero runtime dependencies and builds completely offline on Linux/macOS (Windows builds only use `winresource` for embedding the executable icon).
 
 **Linux / macOS:**
 ```bash
