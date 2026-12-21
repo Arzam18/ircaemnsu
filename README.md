@@ -6,7 +6,7 @@
 
 <p align="center">
 <a href="https://github.com/GeOfRi0/ircaemnsu/releases/latest"><img src="assets/release.svg" alt="Release v0.11.0"></a>
-<a href="https://github.com/GeOfRi0/ircaemnsu/actions/workflows/releases.yml"><img src="https://github.com/GeOfRi0/ircaemnsu/actions/workflows/releases.yml/badge.svg" alt="Build Status"></a>
+<a href="https://github.com/GeOfRi0/ircaemnsu/actions"><img src="assets/build.svg" alt="Build Status"></a>
 <a href="https://www.rust-lang.org/"><img src="assets/rust.svg" alt="Rust"></a>
 <a href="Cargo.toml"><img src="assets/deps.svg" alt="Zero Dependencies"></a>
 <a href="LICENSE"><img src="assets/license.svg" alt="AGPL-3.0 License"></a>
