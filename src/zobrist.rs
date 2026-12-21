@@ -1,6 +1,3 @@
-//! Compile-time deterministic Zobrist hashing keys.
-
-/// Deterministic SplitMix64 step for compile-time key generation.
 const fn splitmix64(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut z = *state;

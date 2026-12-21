@@ -1,5 +1,3 @@
-//! Perft, Divide, Zobrist incremental verification, and standard benchmark suite.
-
 use std::time::Instant;
 
 use crate::board::Board;
@@ -55,8 +53,6 @@ pub fn divide(board: &mut Board, depth: u8) -> u64 {
     total
 }
 
-/// Recursively verifies incremental Zobrist hashing, bitboard/mailbox consistency,
-/// and exact `make_move` / `unmake_move` round-trip restoration at every node.
 pub fn verify_zobrist_and_unmake(board: &mut Board, depth: u8) -> u64 {
     board
         .verify_consistency()

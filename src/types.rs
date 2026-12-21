@@ -1,5 +1,3 @@
-//! Core chess primitives, constants, bit-packed `Move`, and stack-allocated `MoveList`.
-
 pub type Bitboard = u64;
 
 pub const NO_SQUARE: u8 = 64;
@@ -301,10 +299,6 @@ pub const MOVE_PROMO_CAPTURE_BISHOP: u16 = 0b1101;
 pub const MOVE_PROMO_CAPTURE_ROOK: u16 = 0b1110;
 pub const MOVE_PROMO_CAPTURE_QUEEN: u16 = 0b1111;
 
-/// Bit-packed 16-bit chess move:
-/// - bits 0..=5: source square (`0..63`)
-/// - bits 6..=11: target square (`0..63`)
-/// - bits 12..=15: move flags (quiet, double push, castling, capture, EP, promotions)
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub struct Move(u16);
 
@@ -416,7 +410,6 @@ pub fn parse_uci_move(s: &str) -> Option<(u8, u8, Option<PieceType>)> {
 
 pub const MAX_MOVES: usize = 256;
 
-/// Fixed-size stack-allocated move list (zero heap allocation in hot paths).
 #[derive(Clone)]
 pub struct MoveList {
     moves: [Move; MAX_MOVES],

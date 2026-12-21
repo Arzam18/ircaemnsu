@@ -1,6 +1,4 @@
-//! Centralized engine constants and tuning parameters (`v0.7.3` zero-behavior-change layout).
-
-// === Search & Pruning ===
+// Search & pruning
 pub const MAX_SEARCH_PLY: usize = 128;
 pub const MAX_THREADS: usize = 64;
 pub(crate) const MAX_ITER_DEPTH: u8 = 64;
@@ -57,14 +55,14 @@ pub(crate) const ASP_MAX_DELTA: i32 = 500;
 pub(crate) const SOFT_LIMIT_STOP_PCT: u128 = 80;
 pub(crate) const WINNING_MATE_STREAK_STOP: u8 = 3;
 
-// === Move Ordering & SEE ===
+// Move ordering & SEE
 pub const MVV_WEIGHT: [i32; 6] = [100, 300, 320, 500, 900, 1000];
 pub const SEE_VALUE: [i32; 6] = [100, 300, 320, 500, 900, 20_000];
 pub(crate) const MVV_VICTIM_MULT: i32 = 10;
 pub(crate) const MVV_PROMO_BONUS: i32 = 500;
 pub(crate) const TT_MOVE_SCORE: i32 = 1_000_000;
 pub(crate) const GOOD_CAPTURE_BASE: i32 = 200_000;
-pub(crate) const QSEARCH_CAPTURE_BASE: i32 = 100_000; // qsearch ordering unchanged vs v0.8.4
+pub(crate) const QSEARCH_CAPTURE_BASE: i32 = 100_000;
 pub(crate) const CAPTURE_MVV_SCALE: i32 = 4;
 pub(crate) const CAPTURES_TRIED_CAP: usize = 32;
 pub(crate) const QSEARCH_QUEEN_PROMO_SCORE: i32 = 108_500;
@@ -78,7 +76,7 @@ pub const CORR_HIST_GRAIN: i32 = 256;
 pub const CORR_HIST_MAX: i32 = 16_384;
 pub const CONT_CORR_WEIGHT: i32 = 75;
 
-// === Time Management ===
+// Time management
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 80;
 pub const MAX_MOVE_OVERHEAD_MS: u64 = 1000;
 pub(crate) const MOVETIME_OVERHEAD_MS: u64 = 10;
@@ -103,7 +101,7 @@ pub(crate) const NODE_TM_MULT: f64 = 1.35;
 pub(crate) const NODE_TM_MIN_SCALE: f64 = 0.55;
 pub(crate) const NODE_TM_MAX_SCALE: f64 = 1.85;
 
-// === Transposition Table ===
+// Transposition table
 pub const INF: i32 = 32_000;
 pub(crate) const SCORE_NONE: i32 = INF + 1;
 pub const MATE_SCORE: i32 = 30_000;

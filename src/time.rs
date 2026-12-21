@@ -1,5 +1,3 @@
-//! Dual-limit (soft + hard) time management and UCI clock allocation.
-
 use crate::params::{
     HARD_LIMIT_MULT, INC_MOVES_DIVISOR, INC_WEIGHT_DEN, INC_WEIGHT_NUM, LOW_TIME_HARD_DIV,
     LOW_TIME_THRESHOLD_MS, MOVETIME_OVERHEAD_MS, NODE_TM_BASE, NODE_TM_MAX_SCALE,

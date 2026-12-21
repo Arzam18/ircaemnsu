@@ -1,5 +1,3 @@
-//! Bitboard-based Static Exchange Evaluation (SEE) with X-ray support.
-
 use crate::bitboard::{bishop_attacks, king_attacks, knight_attacks, pawn_attacks, rook_attacks};
 use crate::board::Board;
 pub use crate::params::SEE_VALUE;
@@ -163,20 +161,17 @@ mod tests {
     fn see_basic_winning_equal_and_losing_captures() {
         bitboard::init();
 
-        // PxN defended by pawn: +300 - 100 = +200 >= 0
         let b1 = Board::from_fen("4k3/3p4/4n3/3P4/8/8/8/4K3 w - - 0 1").expect("valid");
         let mv1 = find_move(&b1, "d5e6");
         assert!(see_ge(&b1, mv1, 0));
         assert!(see_ge(&b1, mv1, 200));
         assert!(!see_ge(&b1, mv1, 201));
-
-        // NxN defended by pawn: +300 - 300 = 0
+        
         let b2 = Board::from_fen("4k3/3p4/4n3/8/3N4/8/8/4K3 w - - 0 1").expect("valid");
         let mv2 = find_move(&b2, "d4e6");
         assert!(see_ge(&b2, mv2, 0));
         assert!(!see_ge(&b2, mv2, 1));
-
-        // QxP defended by pawn: +100 - 900 = -800 < 0
+        
         let b3 = Board::from_fen("4k3/3p4/4p3/8/4Q3/8/8/4K3 w - - 0 1").expect("valid");
         let mv3 = find_move(&b3, "e4e6");
         assert!(!see_ge(&b3, mv3, 0));
@@ -188,25 +183,18 @@ mod tests {
     fn see_xray_batteries_and_king_legality() {
         bitboard::init();
 
-        // Rook X-ray: White Q on d2 + R on d1; Black R on d7 + R on d8 (Black K on h8).
-        // Qxd7: Q(900) takes R(500) -> Rxd7(500) -> Rxd7(500): net = 500 - 900 + 500 = +100!
         let b_ortho = Board::from_fen("3r3k/3r4/8/8/8/8/3Q4/3RK3 w - - 0 1").expect("valid");
         let mv_ortho = find_move(&b_ortho, "d2d7");
         assert!(see_ge(&b_ortho, mv_ortho, 0));
         assert!(see_ge(&b_ortho, mv_ortho, 100));
         assert!(!see_ge(&b_ortho, mv_ortho, 101));
 
-        // Diagonal X-ray: White B on c3 + Q on b2; Black B on f6 + R on g7.
-        // Bxf6: B(320) takes B(320), Black cannot profitably recapture on f6 or loses if Rxf6 -> Qxf6!
-        // With Black R on g7: Bxf6(+320), Rxf6(-320), Qxf6(+500) => net +500!
         let b_diag = Board::from_fen("6k1/6r1/5b2/8/8/2B5/1Q6/K7 w - - 0 1").expect("valid");
         let mv_diag = find_move(&b_diag, "c3f6");
         assert!(see_ge(&b_diag, mv_diag, 0));
         assert!(see_ge(&b_diag, mv_diag, 320));
         assert!(!see_ge(&b_diag, mv_diag, 321));
 
-        // Illegal King recapture: White R on e1 takes pawn on e7, defended by Black King on f8,
-        // while White Bishop on b4 protects e7 => King cannot capture, so Rxe7 is +100!
         let b_king = Board::from_fen("5k2/4p3/8/8/1B6/8/8/4R1K1 w - - 0 1").expect("valid");
         let mv_king = find_move(&b_king, "e1e7");
         assert!(see_ge(&b_king, mv_king, 0));

@@ -1,5 +1,3 @@
-//! Built-in fixed-depth benchmark suite across openings, middlegames, and endgames.
-
 use std::io::{self, Write};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};

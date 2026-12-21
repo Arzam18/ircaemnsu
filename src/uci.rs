@@ -1,5 +1,3 @@
-//! Standard Universal Chess Interface (UCI) loop and command parser.
-
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

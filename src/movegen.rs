@@ -1,6 +1,3 @@
-//! Strictly legal, zero-allocation move generator using bitboards, Magic Bitboards,
-//! pin masks, and check masks, plus O(1) pseudo-legal/legal validation for TT and killer moves.
-
 use crate::bitboard::{
     between_bb, bishop_attacks, king_attacks, knight_attacks, line_bb, pawn_attacks, pop_lsb,
     rook_attacks, NOT_FILE_A, NOT_FILE_H, RANK_1, RANK_2, RANK_3, RANK_6, RANK_7, RANK_8,
@@ -496,8 +493,6 @@ fn generate_moves_inner<const MODE: u8>(board: &Board, list: &mut MoveList) {
     }
 }
 
-/// Checks full pseudo-legality + king safety (pins, checks, EP horizontal pin, castling transit)
-/// for an arbitrary `Move` in O(1) without calling `make_move`.
 #[inline]
 pub fn is_legal_move(board: &Board, mv: Move) -> bool {
     if mv == Move::NULL {
@@ -531,7 +526,6 @@ pub fn is_legal_move(board: &Board, mv: Move) -> bool {
     let king_sq = board.king_square(us);
     let to_bb = 1u64 << to;
 
-    // Castling
     if flags == MOVE_KING_CASTLE || flags == MOVE_QUEEN_CASTLE {
         if pt != PieceType::King || dest != NO_PIECE || board.in_check() {
             return false;
@@ -572,7 +566,6 @@ pub fn is_legal_move(board: &Board, mv: Move) -> bool {
         };
     }
 
-    // En passant capture
     if flags == MOVE_EP_CAPTURE {
         if pt != PieceType::Pawn
             || dest != NO_PIECE
@@ -676,7 +669,6 @@ pub fn is_legal_move(board: &Board, mv: Move) -> bool {
         return false;
     }
 
-    // Non-king, non-EP, non-castling king safety check
     let not_to = !to_bb;
     let occ_after = (all_occ ^ (1u64 << from)) | to_bb;
     let enemy_pawns = board.piece_bb(them, PieceType::Pawn) & not_to;
@@ -780,7 +772,6 @@ mod tests {
             "1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1",
         ];
 
-        // Collect a broad pool of cross-position + adversarial bogus moves
         let mut pool = vec![
             Move::NULL,
             Move::new(E1, E1, MOVE_QUIET),

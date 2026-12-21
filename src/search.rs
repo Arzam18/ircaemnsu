@@ -1,6 +1,3 @@
-//! Negamax + Alpha-Beta (PVS), Aspiration Windows, NMP, LMR, RFP, Check Extensions,
-//! Quiescence Search with SEE pruning, SEE-based Move Ordering, and Lockless Lazy SMP.
-
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
@@ -363,7 +360,7 @@ impl SearchWorker {
                 if !mv.is_capture() && mv.promotion_piece_type() != PieceType::Queen {
                     continue;
                 }
-                // SEE pruning in Quiescence Search: skip losing captures/promotions when not in check
+                
                 if !see_ge(board, mv, 0) {
                     continue;
                 }
@@ -567,7 +564,7 @@ impl SearchWorker {
             Err(early_score) => return early_score,
         };
 
-        // Check extension (bounded to prevent search explosion)
+        // Check extension
         if ply > 0
             && in_check
             && ply < (self.iter_depth as usize) * 2
@@ -613,7 +610,7 @@ impl SearchWorker {
             depth -= 1;
         }
 
-        // Static evaluation & `improving` heuristic (recorded across all interior nodes to prevent stale stack reads)
+        
         let (raw_eval, static_eval, eval, improving): (Option<i32>, Option<i32>, Option<i32>, bool) =
             if in_check {
                 self.eval_stack[ply] = SCORE_NONE;
@@ -642,7 +639,7 @@ impl SearchWorker {
             self.double_extensions[ply + 1] = self.double_extensions[ply];
         }
 
-        // Reverse Futility Pruning, Razoring & Null Move Pruning (non-PV, not in check)
+        
         if !is_singular_search && !is_pv && !in_check && ply > 0 {
             let eval = eval.unwrap_or_else(|| unreachable!());
 
@@ -1807,7 +1804,7 @@ mod tests {
         assert!(promo_score > 1500, "expected > 1500 cp, got {}", promo_score);
 
         // 50-move rule at halfmove_clock == 99: any non-pawn, non-capture move reaches clock 100 -> 0 draw
-        // (even in a +Queen position at depth 2 where RFP/QSearch previously masked it)
+       
         let mut fifty_board =
             Board::from_fen("6k1/8/8/8/8/8/3Q4/6K1 w - - 99 70").expect("valid fen");
         let d2 = SearchLimits {

@@ -1,6 +1,3 @@
-//! Staged move generation/ordering, MVV-LVA, SEE capture filtering, killer moves,
-//! and history/correction-history tables.
-
 use std::mem::MaybeUninit;
 
 use crate::board::Board;
@@ -343,7 +340,6 @@ enum Stage {
 
 const BAD_CAPTURES_CAP: usize = 64;
 
-/// Zero-allocation, uninitialized-until-needed staged move picker for `negamax`.
 pub struct MovePicker {
     stage: Stage,
     tt_move: Move,
@@ -417,7 +413,6 @@ impl MovePicker {
         (slice[start_idx], best_score)
     }
 
-    /// Yields `(mv, is_bad_capture)` in staged priority order without allocating or zeroing arrays on TT cutoffs.
     #[inline]
     #[allow(unsafe_code)]
     pub fn next(&mut self, board: &Board, heuristics: &MoveHeuristics) -> Option<(Move, bool)> {
@@ -452,7 +447,6 @@ impl MovePicker {
                     self.stage = Stage::GoodNoisy;
                 }
                 Stage::GoodNoisy => {
-                    // SAFETY: `Stage::GenNoisy` always initializes `self.list` and `self.scores[0..len]`.
                     let list = unsafe { self.list.assume_init_mut() };
                     let len = list.len();
                     let slice = list.as_mut_slice();

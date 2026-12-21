@@ -1,6 +1,3 @@
-//! Self-contained, thread-safe `Board` representation, FEN parser/serializer,
-//! ASCII display, attack queries, and zero-allocation incremental `make_move` / `unmake_move`.
-
 use std::fmt;
 
 use crate::bitboard::{bishop_attacks, king_attacks, knight_attacks, pawn_attacks, rook_attacks};
@@ -565,13 +562,11 @@ impl Board {
             captured_piece,
         );
 
-        // Clear previous en passant file from hash
         if self.ep_square != NO_SQUARE {
             self.hash ^= ZOBRIST.en_passant[(self.ep_square & 7) as usize];
             self.ep_square = NO_SQUARE;
         }
 
-        // Handle captures
         if flags == MOVE_EP_CAPTURE {
             let cap_sq = ep_capture_square(us, to);
             let enemy_pawn = Piece::new(us.flip(), PieceType::Pawn) as u8;
@@ -580,7 +575,6 @@ impl Board {
             self.remove_piece::<true>(captured_piece, to);
         }
 
-        // Move the piece (handle promotion vs normal)
         if mv.is_promotion() {
             self.remove_piece::<true>(moving_piece, from);
             let promo_piece = Piece::new(us, mv.promotion_piece_type()) as u8;
@@ -589,7 +583,6 @@ impl Board {
             self.move_piece::<true>(moving_piece, from, to);
         }
 
-        // Handle special moves
         if flags == MOVE_DOUBLE_PAWN_PUSH {
             let ep_sq = if us == Color::White { from + 8 } else { from - 8 } as u8;
             self.ep_square = ep_sq;
@@ -601,7 +594,6 @@ impl Board {
         }
         self.push_acc_meta(dirty);
 
-        // Update castling rights
         let new_castling = self.castling & CASTLING_RIGHTS_MASK[from] & CASTLING_RIGHTS_MASK[to];
         if new_castling != self.castling {
             self.hash ^= ZOBRIST.castling[self.castling as usize];
@@ -609,7 +601,6 @@ impl Board {
             self.castling = new_castling;
         }
 
-        // Update clocks
         let is_pawn_move = piece_type_from_u8(moving_piece) == PieceType::Pawn;
         if is_pawn_move || flags == MOVE_EP_CAPTURE || captured_piece != NO_PIECE {
             self.halfmove_clock = 0;
@@ -620,7 +611,6 @@ impl Board {
             self.fullmove_number += 1;
         }
 
-        // Flip side to move
         self.side_to_move = us.flip();
         self.hash ^= ZOBRIST.side_to_move;
     }
@@ -635,7 +625,6 @@ impl Board {
         let to = mv.to() as usize;
         let flags = mv.flags();
 
-        // Restore rook if castling
         if flags == MOVE_KING_CASTLE || flags == MOVE_QUEEN_CASTLE {
             let (rook_from, rook_to, rook_piece) =
                 castling_rook_info(us, flags == MOVE_KING_CASTLE);

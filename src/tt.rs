@@ -1,5 +1,3 @@
-//! Lockless 4-slot cache-line-aligned transposition table with generation aging.
-
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
 use crate::params::{
@@ -29,7 +27,6 @@ fn raw_eval_from_tt(eval: i16) -> Option<i32> {
     }
 }
 
-/// Normalizes a search score for TT storage (converting root-relative mate scores to ply-independent).
 #[inline]
 fn score_to_tt(score: i32, ply: usize) -> i16 {
     if score >= MATE_THRESHOLD {
@@ -41,7 +38,6 @@ fn score_to_tt(score: i32, ply: usize) -> i16 {
     }
 }
 
-/// Restores a ply-independent TT score back to a root-relative search score.
 #[inline]
 fn score_from_tt(score: i16, ply: usize) -> i32 {
     let s = score as i32;
@@ -122,7 +118,6 @@ struct TTSlot {
     data: AtomicU64,
 }
 
-/// Four-slot TT bucket aligned to a single 64-byte CPU cache line.
 #[repr(align(64))]
 #[derive(Default)]
 struct TTBucket {
@@ -172,7 +167,6 @@ impl TranspositionTable {
         self.generation.store(0, Ordering::Relaxed);
     }
 
-    /// Advances the 6-bit search generation counter at the start of each root search.
     #[inline]
     pub fn new_search(&self) {
         let prev = self.generation.load(Ordering::Relaxed);
@@ -180,7 +174,6 @@ impl TranspositionTable {
             .store(prev.wrapping_add(1) & TT_GEN_MASK, Ordering::Relaxed);
     }
 
-    /// Scans all 4 slots in the target bucket and verifies lockless `key ^ data == hash`.
     #[inline]
     pub fn probe_entry(
         &self,
@@ -334,7 +327,6 @@ impl TranspositionTable {
         target_slot.data.store(new_data, Ordering::Relaxed);
     }
 
-    /// Returns current-generation TT occupancy in per mille (`0..=1000`).
     pub fn hashfull(&self) -> usize {
         let sample_buckets = HASHFULL_SAMPLE_BUCKETS.min(self.buckets.len());
         if sample_buckets == 0 {

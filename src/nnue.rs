@@ -1,11 +1,5 @@
-//! Runtime-loaded `(768 x 8 king buckets, horizontally mirrored -> 512)x2 -> 1x8` SCReLU NNUE
-//! (Bullet binary contract `ircaemnsu_v010_1024_kb10_b8.bin`) with 8 material-count output
-//! buckets, per-perspective lazy accumulator materialization and Finny (accumulator cache) tables
-//! for king bucket / mirror transitions.
-//!
-//! Weight loading: the network is looked up at run time (`ANTIGRAVITY_NNUE_PATH`, the executable
-//! directory, the working directory, then the crate root). If no valid file is found the engine
-//! prints a warning to stderr and falls back to an all-zero network instead of panicking.
+//! Runtime-loaded `(768x10 -> 1024)x2 -> 1x8` mirrored king-bucket SCReLU NNUE
+//! with lazy accumulator updates and Finny tables.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -16,7 +10,7 @@ use crate::types::{Bitboard, Color};
 
 pub const FEATURES_PER_BUCKET: usize = 768;
 pub const NUM_INPUT_BUCKETS: usize = 10;
-pub const NUM_FEATURES: usize = FEATURES_PER_BUCKET * NUM_INPUT_BUCKETS; // 7680
+pub const NUM_FEATURES: usize = FEATURES_PER_BUCKET * NUM_INPUT_BUCKETS;
 pub const HIDDEN_SIZE: usize = 1024;
 pub const NUM_OUTPUT_BUCKETS: usize = 8;
 pub const QA: i32 = 255;
@@ -25,14 +19,12 @@ pub const SCALE: i32 = 400;
 
 pub const NET_FILE_NAME: &str = "ircaemnsu_v010_1024_kb10_b8.bin";
 
-/// Raw weight payload: `l0w + l0b + l1w + l1b` (little-endian `i16`, headerless).
 const WEIGHT_BYTES: usize = (NUM_FEATURES * HIDDEN_SIZE
     + HIDDEN_SIZE
     + NUM_OUTPUT_BUCKETS * HIDDEN_SIZE * 2
     + NUM_OUTPUT_BUCKETS)
-    * 2; // 6,308,880 bytes
+    * 2;
 
-/// King-square -> input bucket (`ChessBucketsMirrored`, indexed by `4 * rank + (file & 3)`).
 pub const BUCKET_LAYOUT: [usize; 32] = [
     0, 1, 2, 3,
     4, 4, 5, 5,
@@ -91,7 +83,6 @@ impl Accumulator {
         }
     }
 
-    /// Full from-scratch refresh of both perspectives (king buckets derived from `pieces`).
     pub fn from_pieces(pieces: &[Bitboard; 12]) -> Self {
         let net = network();
         let keys = king_keys(pieces);
@@ -136,9 +127,6 @@ pub enum DirtyPiece {
     },
 }
 
-/// Per-ply accumulator metadata.
-/// `computed[persp]` tracks each perspective independently; `keys[persp]` is
-/// `bucket * 2 + mirror` of that perspective's king after the move leading to this ply.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct AccMeta {
     pub dirty: DirtyPiece,
@@ -146,11 +134,6 @@ pub struct AccMeta {
     pub keys: [u8; 2],
 }
 
-// ---------------------------------------------------------------------------------------------
-// King buckets, mirroring and feature indexing
-// ---------------------------------------------------------------------------------------------
-
-/// `ksq` is the king square in the perspective's own frame (Black: `black_king_sq ^ 56`).
 #[inline(always)]
 const fn king_key_from_sq(ksq: usize) -> u8 {
     let mirror = (ksq & 4) != 0;
@@ -164,7 +147,6 @@ pub const fn decode_key(key: u8) -> (usize, usize) {
     ((key >> 1) as usize, (key & 1) as usize)
 }
 
-/// `[white_key, black_key]` from the king bitboards (`pieces[5]` / `pieces[11]`).
 #[inline(always)]
 pub fn king_keys(pieces: &[Bitboard; 12]) -> [u8; 2] {
     let w = pieces[5];
@@ -174,7 +156,6 @@ pub fn king_keys(pieces: &[Bitboard; 12]) -> [u8; 2] {
     [king_key_from_sq(wsq), king_key_from_sq(bsq)]
 }
 
-/// `piece`: 0..6 white P,N,B,R,Q,K, 6..12 black. `persp`: 0 = White, 1 = Black.
 #[inline(always)]
 pub const fn feature_index(
     persp: usize,
@@ -193,17 +174,12 @@ pub const fn feature_index(
     bucket * FEATURES_PER_BUCKET + color_offset + piece_type * 64 + s
 }
 
-// ---------------------------------------------------------------------------------------------
-// Network
-// ---------------------------------------------------------------------------------------------
-
 pub struct Network {
     pub ft_weights: Box<[AccVec; NUM_FEATURES]>,
     pub ft_biases: AccVec,
     pub out_weights_stm: [AccVec; NUM_OUTPUT_BUCKETS],
     pub out_weights_nstm: [AccVec; NUM_OUTPUT_BUCKETS],
     pub out_biases: [i16; NUM_OUTPUT_BUCKETS],
-    /// `true` when loaded from a real weight file (tests gate strength assertions on this).
     #[cfg_attr(not(test), allow(dead_code))]
     pub trained: bool,
 }
@@ -262,7 +238,6 @@ impl Network {
         })
     }
 
-    /// Release fallback: all-zero network (evaluates to 0 everywhere).
     #[cfg(not(test))]
     fn fallback() -> Self {
         let ft_weights: Box<[AccVec; NUM_FEATURES]> = vec![AccVec::zeroed(); NUM_FEATURES]
@@ -279,8 +254,6 @@ impl Network {
         }
     }
 
-    /// Test fallback: deterministic tiny pseudo-random weights so that accumulator equality
-    /// tests are meaningful without a trained network (evaluations stay near zero).
     #[cfg(test)]
     fn fallback() -> Self {
         let mut seed: u64 = 0xA076_1D64_78BD_642F;
@@ -388,10 +361,6 @@ pub fn network() -> &'static Network {
     NETWORK.get_or_init(Network::load)
 }
 
-// ---------------------------------------------------------------------------------------------
-// Accumulator kernels (auto-vectorized i16 loops)
-// ---------------------------------------------------------------------------------------------
-
 #[inline(always)]
 fn add_row(dst: &mut [i16; HIDDEN_SIZE], row: &[i16; HIDDEN_SIZE]) {
     for (d, &r) in dst.iter_mut().zip(row.iter()) {
@@ -411,8 +380,7 @@ fn sub_row(dst: &mut [i16; HIDDEN_SIZE], row: &[i16; HIDDEN_SIZE]) {
 #[inline]
 #[allow(unsafe_code)]
 fn add1_sub1_slice(src: &AccVec, dst: &mut AccVec, a1: &AccVec, s1: &AccVec) {
-    // SAFETY: `#[cfg(target_feature = "avx2")]` guarantees AVX2, `AccVec` is 64-byte aligned,
-    // and `HIDDEN_SIZE` is a multiple of 64.
+    // SAFETY: avx2 target feature enabled; AccVec is 64-byte aligned.
     unsafe { add1_sub1_avx2(src, dst, a1, s1) }
 }
 
@@ -434,7 +402,7 @@ unsafe fn add1_sub1_avx2(src: &AccVec, dst: &mut AccVec, a1: &AccVec, s1: &AccVe
     while i < HIDDEN_SIZE {
         for lane in 0..4 {
             let off = i + lane * 16;
-            // SAFETY: `off + 16 <= HIDDEN_SIZE` and all `AccVec` pointers are 64-byte aligned.
+            // SAFETY: off + 16 <= HIDDEN_SIZE, 64-byte aligned.
             unsafe {
                 let s = _mm256_load_si256(sp.add(off).cast::<__m256i>());
                 let a = _mm256_load_si256(a1p.add(off).cast::<__m256i>());
@@ -451,8 +419,7 @@ unsafe fn add1_sub1_avx2(src: &AccVec, dst: &mut AccVec, a1: &AccVec, s1: &AccVe
 #[inline]
 #[allow(unsafe_code)]
 fn add1_sub2_slice(src: &AccVec, dst: &mut AccVec, a1: &AccVec, s1: &AccVec, s2: &AccVec) {
-    // SAFETY: `#[cfg(target_feature = "avx2")]` guarantees AVX2, `AccVec` is 64-byte aligned,
-    // and `HIDDEN_SIZE` is a multiple of 64.
+    // SAFETY: avx2 target feature enabled; AccVec is 64-byte aligned.
     unsafe { add1_sub2_avx2(src, dst, a1, s1, s2) }
 }
 
@@ -475,7 +442,7 @@ unsafe fn add1_sub2_avx2(src: &AccVec, dst: &mut AccVec, a1: &AccVec, s1: &AccVe
     while i < HIDDEN_SIZE {
         for lane in 0..4 {
             let off = i + lane * 16;
-            // SAFETY: `off + 16 <= HIDDEN_SIZE` and all `AccVec` pointers are 64-byte aligned.
+            // SAFETY: off + 16 <= HIDDEN_SIZE, 64-byte aligned.
             unsafe {
                 let s = _mm256_load_si256(sp.add(off).cast::<__m256i>());
                 let a = _mm256_load_si256(a1p.add(off).cast::<__m256i>());
@@ -500,8 +467,7 @@ fn add2_sub2_slice(
     a2: &AccVec,
     s2: &AccVec,
 ) {
-    // SAFETY: `#[cfg(target_feature = "avx2")]` guarantees AVX2, `AccVec` is 64-byte aligned,
-    // and `HIDDEN_SIZE` is a multiple of 64.
+    // SAFETY: avx2 target feature enabled; AccVec is 64-byte aligned.
     unsafe { add2_sub2_avx2(src, dst, a1, s1, a2, s2) }
 }
 
@@ -532,7 +498,7 @@ unsafe fn add2_sub2_avx2(
     while i < HIDDEN_SIZE {
         for lane in 0..4 {
             let off = i + lane * 16;
-            // SAFETY: `off + 16 <= HIDDEN_SIZE` and all `AccVec` pointers are 64-byte aligned.
+            // SAFETY: off + 16 <= HIDDEN_SIZE, 64-byte aligned.
             unsafe {
                 let s = _mm256_load_si256(sp.add(off).cast::<__m256i>());
                 let add1 = _mm256_load_si256(a1p.add(off).cast::<__m256i>());
@@ -602,7 +568,6 @@ fn add2_sub2_slice(
     }
 }
 
-/// Incremental update of one perspective using that perspective's (constant) bucket/mirror.
 #[inline]
 fn apply_dirty_persp(
     src: &AccVec,
@@ -644,10 +609,6 @@ fn apply_dirty_persp(
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Finny tables (per perspective / mirror / king bucket accumulator cache)
-// ---------------------------------------------------------------------------------------------
-
 #[derive(Copy, Clone)]
 pub struct FinnyEntry {
     acc: AccVec,
@@ -663,7 +624,6 @@ impl FinnyEntry {
     };
 }
 
-/// Indexed `[perspective][mirror][king_bucket]`.
 #[derive(Clone)]
 pub struct FinnyTable {
     entries: [[[FinnyEntry; NUM_INPUT_BUCKETS]; 2]; 2],
@@ -677,8 +637,6 @@ impl FinnyTable {
     }
 }
 
-/// Rebuilds one perspective from the cached entry using 8-register AVX2 tiling (128 `i16`/tile)
-/// and writes directly to both `entry.acc` and `dst` in a single pass.
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 #[allow(unsafe_code)]
 fn refresh_perspective(
@@ -721,8 +679,7 @@ fn refresh_perspective(
         *old = cur;
     }
 
-    // SAFETY: `#[cfg(target_feature = "avx2")]` guarantees AVX2, `AccVec` is 64-byte aligned,
-    // and `HIDDEN_SIZE` is a multiple of 128.
+    // SAFETY: avx2 target feature enabled; AccVec is 64-byte aligned.
     unsafe {
         refresh_tiles_avx2(
             &mut entry.acc,
@@ -756,7 +713,7 @@ unsafe fn refresh_tiles_avx2(
 
     let mut offset = 0usize;
     while offset < HIDDEN_SIZE {
-        // SAFETY: `offset + 128 <= HIDDEN_SIZE` and all `AccVec` pointers are 64-byte aligned.
+        // SAFETY: offset + 128 <= HIDDEN_SIZE, 64-byte aligned.
         let (mut r0, mut r1, mut r2, mut r3, mut r4, mut r5, mut r6, mut r7) = unsafe {
             (
                 _mm256_load_si256(src_ptr.add(offset).cast::<__m256i>()),
@@ -772,7 +729,7 @@ unsafe fn refresh_tiles_avx2(
 
         for &row in adds {
             let rp = row.0.as_ptr();
-            // SAFETY: `offset + 128 <= HIDDEN_SIZE` and `rp` is 64-byte aligned.
+            // SAFETY: offset + 128 <= HIDDEN_SIZE, 64-byte aligned.
             unsafe {
                 r0 = _mm256_add_epi16(r0, _mm256_load_si256(rp.add(offset).cast::<__m256i>()));
                 r1 = _mm256_add_epi16(r1, _mm256_load_si256(rp.add(offset + 16).cast::<__m256i>()));
@@ -790,7 +747,7 @@ unsafe fn refresh_tiles_avx2(
 
         for &row in subs {
             let rp = row.0.as_ptr();
-            // SAFETY: `offset + 128 <= HIDDEN_SIZE` and `rp` is 64-byte aligned.
+            // SAFETY: offset + 128 <= HIDDEN_SIZE, 64-byte aligned.
             unsafe {
                 r0 = _mm256_sub_epi16(r0, _mm256_load_si256(rp.add(offset).cast::<__m256i>()));
                 r1 = _mm256_sub_epi16(r1, _mm256_load_si256(rp.add(offset + 16).cast::<__m256i>()));
@@ -806,7 +763,7 @@ unsafe fn refresh_tiles_avx2(
             }
         }
 
-        // SAFETY: `offset + 128 <= HIDDEN_SIZE`; `entry_ptr` and `dst_ptr` are distinct and 64-byte aligned.
+        // SAFETY: offset + 128 <= HIDDEN_SIZE; entry_ptr and dst_ptr are distinct and aligned.
         unsafe {
             _mm256_store_si256(entry_ptr.add(offset).cast::<__m256i>(), r0);
             _mm256_store_si256(dst_ptr.add(offset).cast::<__m256i>(), r0);
@@ -830,7 +787,6 @@ unsafe fn refresh_tiles_avx2(
     }
 }
 
-/// Rebuilds one perspective from the cached entry by applying only the bitboard XOR difference.
 #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
 fn refresh_perspective(
     finny: &mut FinnyTable,
@@ -869,10 +825,6 @@ fn refresh_perspective(
     *dst = entry.acc;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Lazy materialization
-// ---------------------------------------------------------------------------------------------
-
 #[inline]
 pub fn materialize_accumulator(board: &mut Board) {
     let target = board.acc_ply;
@@ -900,7 +852,6 @@ pub fn materialize_accumulator(board: &mut Board) {
         }
 
         if key_changed {
-            // King bucket / mirror changed somewhere on the path: refresh the target only.
             let b = &mut *board;
             refresh_perspective(
                 &mut b.finny,
@@ -929,17 +880,11 @@ pub fn materialize_accumulator(board: &mut Board) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Evaluation
-// ---------------------------------------------------------------------------------------------
-
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 #[inline]
 #[allow(unsafe_code)]
 fn screlu_dot_pair(stm: &AccVec, nstm: &AccVec, w_stm: &AccVec, w_nstm: &AccVec) -> i64 {
-    // SAFETY: `#[cfg(target_feature = "avx2")]` guarantees AVX2 support at compile time,
-    // `AccVec` is `#[repr(C, align(64))]` (32-byte aligned for all 16-i16 chunks), and
-    // `HIDDEN_SIZE` is a multiple of 32.
+    // SAFETY: avx2 target feature enabled; AccVec is 64-byte aligned.
     unsafe { screlu_dot_pair_avx2(stm, nstm, w_stm, w_nstm) }
 }
 
@@ -974,7 +919,7 @@ unsafe fn screlu_dot_pair_avx2(
     let wn_ptr = w_nstm.0.as_ptr();
     let mut i = 0usize;
     while i < HIDDEN_SIZE {
-        // SAFETY: `i + 32 <= HIDDEN_SIZE` and all `AccVec` pointers are 64-byte aligned.
+        // SAFETY: i + 32 <= HIDDEN_SIZE, 64-byte aligned.
         let (s0, ws0, s1, ws1, n0, wn0, n1, wn1) = unsafe {
             (
                 _mm256_load_si256(s_ptr.add(i).cast::<__m256i>()),
@@ -1140,30 +1085,23 @@ mod tests {
 
     #[test]
     fn feature_index_and_bucket_contract() {
-        // Layout / file-size contract
         assert_eq!(NUM_FEATURES, 7680);
         assert_eq!(WEIGHT_BYTES, 15_763_472);
         assert_eq!(BUCKET_LAYOUT.len(), 32);
 
-        // d1 vs e1: identical bucket, but the mirror flag flips
         let d1 = king_key_from_sq(3);
         let e1 = king_key_from_sq(4);
         assert_eq!(decode_key(d1), (3, 0));
         assert_eq!(decode_key(e1), (3, 1));
-        // a1 -> bucket 0, h1 mirrors onto a1; h8 (sq 63) mirrors onto 56 -> bucket 7
         assert_eq!(decode_key(king_key_from_sq(0)), (0, 0));
         assert_eq!(decode_key(king_key_from_sq(7)), (0, 1));
         assert_eq!(decode_key(king_key_from_sq(63)), (9, 1));
         assert_eq!(decode_key(king_key_from_sq(16)), (6, 0));
 
-        // Feature index: own pawn on e2 (sq 12), white perspective, no mirror
         assert_eq!(feature_index(0, 0, 0, 0, 12), 12);
-        // Enemy (black) pawn from white perspective: +384 color offset, pawn type 0
         assert_eq!(feature_index(0, 0, 0, 6, 12), 384 + 12);
-        // Black perspective flips squares vertically; black pieces are "own"
         assert_eq!(feature_index(1, 0, 0, 6, 12), 12 ^ 56);
         assert_eq!(feature_index(1, 0, 0, 0, 12), 384 + (12 ^ 56));
-        // Mirror flips files; bucket stride is 768; queen type is 4
         assert_eq!(feature_index(0, 3, 1, 4, 12), 3 * 768 + 4 * 64 + (12 ^ 7));
         assert_eq!(feature_index(1, 7, 1, 11, 59), 7 * 768 + 5 * 64 + ((59 ^ 56) ^ 7));
     }
@@ -1234,7 +1172,6 @@ mod tests {
             );
         }
 
-        // Synthetic extremes and pseudo-random accumulators across all 8 buckets
         let extremes = [0i16, 255, -1000, 5000, i16::MAX, i16::MIN];
         for val in extremes {
             let acc = Accumulator {
@@ -1297,7 +1234,6 @@ mod tests {
         for (idx, &mv) in list.as_slice().iter().enumerate() {
             board.make_move(mv);
             assert_eq!(board.acc_meta[board.acc_ply].computed, [false, false]);
-            // Alternate evaluating interior nodes vs deferring all the way to leaves
             verify_lazy_tree(board, depth - 1, idx % 7 == 0);
             board.unmake_move(mv);
             assert_eq!(board.acc_ply, snap_ply);
@@ -1314,7 +1250,6 @@ mod tests {
             ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 2),
             ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 3),
             ("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", 2),
-            // Kings on the d/e files with castling: exercises d1<->e1 mirror transitions
             ("r2k3r/8/8/8/8/8/8/R2K3R w - - 0 1", 3),
             ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", 3),
         ];
@@ -1330,7 +1265,6 @@ mod tests {
         bitboard::init();
         init();
 
-        // 1. Direct Finny refreshes (including stale-entry reuse) equal full refreshes.
         let fens = [
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
             "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
@@ -1351,7 +1285,6 @@ mod tests {
             }
         }
 
-        // 2. King walk d1<->e1 / e8<->d8 evaluated lazily after several plies.
         let mut board =
             Board::from_fen("4k3/pppppppp/8/8/8/8/PPPPPPPP/3K4 w - - 0 1").expect("valid fen");
         let keys_start = king_keys(&board.pieces);
@@ -1360,14 +1293,11 @@ mod tests {
         for (i, uci) in walk.iter().enumerate() {
             played.push(play(&mut board, uci));
             if i == 1 {
-                // Mid-walk evaluation: both kings changed mirror state
                 assert_ne!(board.acc_meta[board.acc_ply].keys, keys_start);
                 assert_matches_refresh(&mut board);
             }
         }
-        // Deferred evaluation across the remaining 6 plies
         assert_matches_refresh(&mut board);
-        // Walk back, evaluating every intermediate ply (they were never materialized)
         while let Some(mv) = played.pop() {
             board.unmake_move(mv);
             assert_matches_refresh(&mut board);
@@ -1382,7 +1312,6 @@ mod tests {
         bitboard::init();
         init();
 
-        // 1. Piece & Square index contract matching the Bullet training script
         assert_eq!(Piece::WhitePawn as usize, 0);
         assert_eq!(Piece::WhiteKnight as usize, 1);
         assert_eq!(Piece::WhiteBishop as usize, 2);
@@ -1401,7 +1330,6 @@ mod tests {
         assert_eq!(A8, 56);
         assert_eq!(H8, 63);
 
-        // 2. Color-flipped vertical-mirror symmetry & Black STM sign (trained nets only)
         if trained() {
             let mut asym_w = Board::from_fen(
                 "2krr3/p1p1bpp1/b1n1pn1p/7P/2pP3R/P1N1PN2/3BBPP1/2R1K3 w - - 6 17",
@@ -1424,7 +1352,6 @@ mod tests {
             );
         }
 
-        // 3. O-O, O-O-O, EP, quiet promotion, capture promotion, null move
         let mut oo_board =
             Board::from_fen("r3k2r/8/8/5p2/8/8/8/R3K2R w KQkq - 0 1").expect("valid fen");
         let mut oo_moves = Vec::new();
@@ -1449,7 +1376,6 @@ mod tests {
         }
         assert_matches_refresh(&mut special);
 
-        // En-passant + null move
         let mut ep_board = Board::from_fen("4k3/8/8/3Pp3/8/8/8/4K3 w - e6 0 1").expect("valid");
         let ep_mv = play(&mut ep_board, "d5e6");
         assert_matches_refresh(&mut ep_board);
@@ -1468,7 +1394,6 @@ mod tests {
         ep_board.unmake_move(ep_mv);
         assert_matches_refresh(&mut ep_board);
 
-        // Capture-promotion
         let mut cp_board = Board::from_fen("1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1").expect("valid");
         let cp_mv = play(&mut cp_board, "a7b8q");
         assert_matches_refresh(&mut cp_board);
@@ -1481,7 +1406,6 @@ mod tests {
         bitboard::init();
         init();
 
-        // 1. Verify MaterialCount::<8> bucket mapping
         for piece_count in 0..=32usize {
             let expected = (piece_count.saturating_sub(2) / 4).min(7);
             let occ = if piece_count == 0 {
@@ -1501,14 +1425,12 @@ mod tests {
         assert_matches_refresh(&mut kqk_w);
         assert_matches_refresh(&mut krk_w);
 
-        // Bare e7 -> e8=Q promotion: incremental == refresh (bucket 0, king-bucket stable)
         let mut bare_promo = Board::from_fen("8/4P2k/8/8/8/8/8/4K3 w - - 0 1").expect("valid fen");
         let mv = play(&mut bare_promo, "e7e8q");
         assert_matches_refresh(&mut bare_promo);
         bare_promo.unmake_move(mv);
         assert_matches_refresh(&mut bare_promo);
 
-        // Pawn endgame promotion (bucket 1)
         let mut pawn_eg =
             Board::from_fen("6k1/4P2p/6p1/8/8/6P1/5P1P/6K1 w - - 0 1").expect("valid fen");
         assert_eq!(output_bucket(pawn_eg.all_occupied), 1);

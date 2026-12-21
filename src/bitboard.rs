@@ -1,6 +1,3 @@
-//! Bitboard constants, helpers, non-sliding attack tables, line/between masks,
-//! and compile-time initialized Fancy Magic Bitboards for sliding pieces.
-
 use std::hint::black_box;
 
 use crate::types::{file_of, rank_of, Bitboard, Color};
