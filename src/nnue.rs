@@ -1,7 +1,4 @@
-//! Runtime-loaded `(768x10 -> 1024)x2 -> 1x8` mirrored king-bucket SCReLU NNUE
-//! with lazy accumulator updates and Finny tables.
-
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use crate::bitboard::pop_lsb;
@@ -18,6 +15,7 @@ pub const QB: i32 = 64;
 pub const SCALE: i32 = 400;
 
 pub const NET_FILE_NAME: &str = "ircaemnsu_v010_1024_kb10_b8.bin";
+const EMBEDDED_WEIGHTS: &[u8] = include_bytes!("../ircaemnsu_v010_1024_kb10_b8.bin");
 
 const WEIGHT_BYTES: usize = (NUM_FEATURES * HIDDEN_SIZE
     + HIDDEN_SIZE
@@ -294,8 +292,8 @@ impl Network {
             for v in wn.0.iter_mut() {
                 *v = rnd(1);
             }
-            ws.0[0] = 10000;
-            wn.0[0] = -10000;
+            ws.0[0] = 120;
+            wn.0[0] = -120;
         }
         let mut out_biases = [0i16; NUM_OUTPUT_BUCKETS];
         for slot in out_biases.iter_mut() {
@@ -311,42 +309,33 @@ impl Network {
         }
     }
 
-    fn candidate_paths() -> Vec<PathBuf> {
-        let mut paths = Vec::new();
-        if let Some(p) = std::env::var_os("ANTIGRAVITY_NNUE_PATH") {
-            paths.push(PathBuf::from(p));
-        }
-        if let Some(dir) = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(PathBuf::from))
-        {
-            paths.push(dir.join(NET_FILE_NAME));
-        }
-        paths.push(PathBuf::from(NET_FILE_NAME));
-        paths.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(NET_FILE_NAME));
-        paths
-    }
-
     fn load() -> Self {
-        for path in Self::candidate_paths() {
-            let Ok(bytes) = std::fs::read(&path) else {
-                continue;
-            };
-            match Self::parse(&bytes) {
-                Some(net) => return net,
-                None => eprintln!(
-                    "warning: NNUE file {} is too small ({} < {} bytes), ignoring",
+        if let Some(p) = std::env::var_os("IRCAEMNSU_NNUE_PATH") {
+            let path = Path::new(&p);
+            match std::fs::read(path) {
+                Ok(bytes) => match Self::parse(&bytes) {
+                    Some(net) => return net,
+                    None => eprintln!(
+                        "warning: NNUE file {} is too small ({} < {} bytes), falling back to embedded weights",
+                        path.display(),
+                        bytes.len(),
+                        WEIGHT_BYTES
+                    ),
+                },
+                Err(e) => eprintln!(
+                    "warning: failed to read NNUE file {} ({}), falling back to embedded weights",
                     path.display(),
-                    bytes.len(),
-                    WEIGHT_BYTES
+                    e
                 ),
             }
         }
-        eprintln!(
-            "warning: {} not found; falling back to a zero-weight NNUE (evaluation will be 0)",
-            NET_FILE_NAME
-        );
-        Self::fallback()
+        Self::parse(EMBEDDED_WEIGHTS).unwrap_or_else(|| {
+            eprintln!(
+                "warning: embedded {} is invalid; falling back to a zero-weight NNUE",
+                NET_FILE_NAME
+            );
+            Self::fallback()
+        })
     }
 }
 

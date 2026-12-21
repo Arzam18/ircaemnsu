@@ -82,7 +82,7 @@ Run the deterministic position suite to verify build integrity and measure speed
 
 ## Versioning & Releases
 
-Pre-compiled binaries, accompanying NNUE weights, and release notes are published under the [Releases](https://github.com/GeOfRi0/ircaemnsu/releases) section.  
+Pre-built Windows binaries (with embedded NNUE weights) and release notes are published under the [Releases](https://github.com/GeOfRi0/ircaemnsu/releases) section.  
 *Note: Early development archives (`v0.2` – `v0.10.1`) were developed under the internal codename Antigravity.*
 
 ---
