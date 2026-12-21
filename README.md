@@ -5,12 +5,12 @@
 <h1 align="center">ircaemnsu</h1>
 
 <p align="center">
-<a href="[https://github.com/GeOfRi0/ircaemnsu/releases/latest](https://github.com/GeOfRi0/ircaemnsu/releases/latest)"><img src="[https://img.shields.io/github/v/release/GeOfRi0/ircaemnsu?label=release&color=blue](https://img.shields.io/github/v/release/GeOfRi0/ircaemnsu?label=release&color=blue)" alt="Latest Release"></a>
-<a href="[https://github.com/GeOfRi0/ircaemnsu/actions/workflows/releases.yml](https://github.com/GeOfRi0/ircaemnsu/actions/workflows/releases.yml)"><img src="[https://img.shields.io/github/actions/workflow/status/GeOfRi0/ircaemnsu/releases.yml?branch=main&label=build](https://img.shields.io/github/actions/workflow/status/GeOfRi0/ircaemnsu/releases.yml?branch=main&label=build)" alt="Build Status"></a>
-<a href="[https://www.rust-lang.org/](https://www.rust-lang.org/)"><img src="[https://img.shields.io/badge/language-Rust-dea584?logo=rust&logoColor=white](https://img.shields.io/badge/language-Rust-dea584?logo=rust&logoColor=white)" alt="Rust"></a>
-<a href="Cargo.toml"><img src="[https://img.shields.io/badge/dependencies-none-2ea44f](https://img.shields.io/badge/dependencies-none-2ea44f)" alt="Zero Dependencies"></a>
-<a href="LICENSE"><img src="[https://img.shields.io/github/license/GeOfRi0/ircaemnsu?color=lightgrey](https://img.shields.io/github/license/GeOfRi0/ircaemnsu?color=lightgrey)" alt="License"></a>
-<a href="[https://lichess.org/@/ircaemnsu](https://lichess.org/@/ircaemnsu)"><img src="[https://img.shields.io/badge/lichess-bot-black?logo=lichess&logoColor=white](https://img.shields.io/badge/lichess-bot-black?logo=lichess&logoColor=white)" alt="Lichess Bot"></a>
+<a href="https://github.com/GeOfRi0/ircaemnsu/releases/latest"><img src="assets/release.svg" alt="Release v0.11.0"></a>
+<a href="https://github.com/GeOfRi0/ircaemnsu/actions/workflows/releases.yml"><img src="https://github.com/GeOfRi0/ircaemnsu/actions/workflows/releases.yml/badge.svg" alt="Build Status"></a>
+<a href="https://www.rust-lang.org/"><img src="assets/rust.svg" alt="Rust"></a>
+<a href="Cargo.toml"><img src="assets/deps.svg" alt="Zero Dependencies"></a>
+<a href="LICENSE"><img src="assets/license.svg" alt="AGPL-3.0 License"></a>
+<a href="https://lichess.org/@/ircaemnsu"><img src="assets/lichess.svg" alt="Lichess Bot"></a>
 </p>
 
 Standalone UCI chess engine written from scratch in Rust with zero external dependencies and a perspective NNUE evaluation.
