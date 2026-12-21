@@ -13,60 +13,66 @@
 <a href="https://lichess.org/@/ircaemnsu"><img src="assets/lichess.svg" alt="Lichess Bot"></a>
 </p>
 
-Standalone UCI chess engine written from scratch in Rust with zero external dependencies and a perspective NNUE evaluation.
+## Overview
 
-- **Releases:** Pre-built Windows x64 binaries (AVX2 and Modern, with embedded NNUE weights) are available under [Releases](https://github.com/GeOfRi0/ircaemnsu/releases/latest).
-- **Play online:** Challenge the engine on Lichess at [@ircaemnsu](https://lichess.org/@/ircaemnsu).
+`ircaemnsu` is an open-source UCI chess engine written completely from scratch in Rust. Every component — bitboard representation, move generation, multi-threaded PVS search, UCI protocol handling, and SIMD NNUE inference — is implemented directly on top of the Rust standard library with an empty `[dependencies]` table in `Cargo.toml`.
 
-## Features
+The quantized NNUE weights (`~15.76 MB`) are compiled directly into the executable via `include_bytes!`. Download a single binary, point your GUI or tournament manager at it, and play — no extra weight files or runtime setup required.
+
+- **Estimated strength:** ~3550 CCRL Blitz Elo in local testing
+- **Play online:** Challenge the bot on Lichess at [@ircaemnsu](https://lichess.org/@/ircaemnsu)
+- **Downloads:** Pre-built Windows x64 binaries (`AVX2` and `Modern / x86-64-v2`) are available under [Releases](https://github.com/GeOfRi0/ircaemnsu/releases/latest)
+
+## Architecture
 
 ### Evaluation (NNUE)
-- `(768x10 -> 1024)x2 -> 1x8` SCReLU perspective network with mirrored king buckets (`ChessBucketsMirrored`) and 8 material-count output buckets (~15.76 MB quantized weights, embedded in the binary)
-- AVX2 paths for incremental accumulator updates and Finny tables for king-bucket refreshes
-- Transposition table `raw_eval` caching
-- Trained with [Bullet](https://github.com/jw1912/bullet) on public open-source data
+- **Topology:** `(768x10 -> 1024)x2 -> 1x8` SCReLU perspective network with 10 mirrored king buckets (`ChessBucketsMirrored`) and 8 material-count output buckets
+- **Inference:** AVX2 SIMD accumulator updates paired with Finny tables for fast king-bucket refreshes
+- **Caching:** Raw static evaluation stored in the transposition table to skip redundant forward passes on TT hits
+- **Training:** Trained from scratch with [Bullet](https://github.com/jw1912/bullet) on public open-source data
 
 ### Search
-- Iterative deepening, aspiration windows, and PVS (negamax)
-- Lockless 4-way transposition table (`Hash`) and Lazy SMP (`Threads`)
-- Staged move ordering: TT move, MVV-LVA + capture history, SEE good/bad capture split, promotions, killers, 1-ply/2-ply continuation history, and correction history
-- Pruning and extensions: NMP, LMR, LMP (with improving), RFP, razoring, futility/SEE/history pruning, ProbCut, singular extensions (with multi-cut), and check extensions
+- **Core:** Iterative deepening, aspiration windows, and Principal Variation Search (PVS) with a lockless 4-way transposition table and Lazy SMP
+- **Move Ordering:** Staged `MovePicker` combining TT move priority, MVV-LVA with capture history, SEE good/bad capture separation, promotions, killer moves, 1-ply/2-ply continuation history, and pawn/non-pawn/continuation correction history
+- **Pruning & Extensions:** Null Move Pruning, Late Move Reductions, Late Move Pruning (with improving heuristic), Reverse Futility Pruning, razoring, futility/SEE/history pruning, ProbCut, singular extensions (with multi-cut), and check extensions
+- **Time Management:** Node-based soft/hard time allocation with configurable `Move Overhead`
 
-## Testing & Strength
+## Testing & Verification
 
-- Estimated strength: ~3550 CCRL Blitz Elo in local testing
-- Changes are verified against the previous baseline with `fastchess` SPRT and deterministic `bench` node-count checks (`575937` for `v0.11.0`)
+Every search and evaluation change is tested against the previous baseline using `fastchess` with SPRT on balanced opening suites, alongside deterministic `bench` node-count checks (`575937` nodes for `v0.11.0`) and the unit test suite (`cargo test`).
 
-## Building
+## Building from Source
 
-Requires Rust (`rustc` / `cargo`, edition 2021+).
+Requires the Rust toolchain (`rustc` / `cargo`, edition 2021+). Because `ircaemnsu` has zero external crates, it builds completely offline.
 
-Linux / macOS:
+**Linux / macOS:**
 ```bash
 RUSTFLAGS="-C target-cpu=native" cargo build --release
 ```
 
-Windows (PowerShell):
+**Windows (PowerShell):**
 ```powershell
 $env:RUSTFLAGS = "-C target-cpu=native"
 cargo build --release
 ```
 
-The binary is written to `target/release/ircaemnsu` (`ircaemnsu.exe` on Windows).
+The resulting standalone binary is written to `target/release/ircaemnsu` (`ircaemnsu.exe` on Windows).
 
-## UCI Options
+## Usage & UCI Options
+
+`ircaemnsu` supports the standard UCI protocol and works with Cute Chess, Arena, BanksiaGUI, En Croissant, `fastchess`, and `cutechess-cli`.
 
 | Option | Type | Description |
 | :--- | :--- | :--- |
 | `Hash` | Spin | Transposition table size in MB |
-| `Threads` | Spin | Number of search threads |
-| `Move Overhead` | Spin | Time buffer in ms to prevent time losses |
+| `Threads` | Spin | Number of Lazy SMP search threads |
+| `Move Overhead` | Spin | Safety margin in ms to avoid time forfeits |
 
-Run the built-in benchmark:
+Run the built-in deterministic benchmark to verify a build and check speed (NPS):
 ```bash
 ./ircaemnsu bench
 ```
 
 ## License
 
-`ircaemnsu` (source code and NNUE weights) is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE) for details.
+`ircaemnsu` — including its source code and embedded NNUE weights — is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) for the full text.
