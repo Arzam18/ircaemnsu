@@ -53,7 +53,11 @@ jobs:
       - name: Verify executable (UCI handshake)
         shell: pwsh
         run: |
-          $out = "uci`nquit" | .\dist\ircaemnsu-$env:APP_VERSION-x86-64-modern.exe
+          $exe = ".\dist\ircaemnsu-$($env:APP_VERSION)-x86-64-modern.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Dosya bulunamadi: $exe"
+          }
+          $out = "uci`nquit" | & $exe
           $out | Write-Host
           if (-not ($out -match "uciok")) {
             throw "UCI dogrulamasi basarisiz: uciok alinamadi."
