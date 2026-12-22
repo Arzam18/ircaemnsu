@@ -1,0 +1,28 @@
+name: Build Linux ARM64 (musl)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-linux-aarch64-musl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust & cross-toolchain
+        uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: aarch64-unknown-linux-musl
+
+      - name: Build static binary
+        run: cargo build --release --target aarch64-unknown-linux-musl
+
+      - name: Rename binary
+        run: cp target/aarch64-unknown-linux-musl/release/ircaemnsu ircaemnsu-v0.11.0-linux-aarch64-musl
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ircaemnsu-v0.11.0-linux-aarch64-musl
+          path: ircaemnsu-v0.11.0-linux-aarch64-musl
