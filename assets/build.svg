@@ -1,9 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="92" height="20">
-  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1" /><stop offset="1" stop-opacity=".1" /></linearGradient>
-  <clipPath id="r"><rect width="92" height="20" rx="3" fill="#fff" /></clipPath>
-  <g clip-path="url(#r)"><rect width="38" height="20" fill="#555" /><rect x="38" width="54" height="20" fill="#2ea44f" /><rect width="92" height="20" fill="url(#s)" /></g>
-  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
-    <text x="19" y="15" fill="#010101" fill-opacity=".3">build</text><text x="19" y="14">build</text>
-    <text x="65" y="15" fill="#010101" fill-opacity=".3">passing</text><text x="65" y="14">passing</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="28" viewBox="0 0 124 28" role="img" aria-label="Build: passing">
+  <rect width="124" height="28" rx="6" fill="#0f1115" stroke="#2a2f3a" stroke-width="1" />
+  <rect x="1" y="1" width="54" height="26" rx="5" fill="#1b1f27" />
+  <rect x="50" y="1" width="5" height="26" fill="#1b1f27" />
+  <text x="28" y="18" fill="#a1a8b8" font-family="-apple-system,BlinkMacSystemFont,&#39;Segoe UI&#39;,Helvetica,Arial,sans-serif" font-size="11" font-weight="600" text-anchor="middle">BUILD</text>
+  <text x="89" y="18" fill="#4ade80" font-family="-apple-system,BlinkMacSystemFont,&#39;Segoe UI&#39;,Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">passing</text>
 </svg>
