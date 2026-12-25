@@ -1,9 +1,7 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" width="82" height="20">
-  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
-  <clipPath id="r"><rect width="82" height="20" rx="3" fill="#fff"/></clipPath>
-  <g clip-path="url(#r)"><rect width="50" height="20" fill="#555"/><rect x="50" width="32" height="20" fill="#262421"/><rect width="82" height="20" fill="url(#s)"/></g>
-  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
-    <text x="25" y="15" fill="#010101" fill-opacity=".3">lichess</text><text x="25" y="14">lichess</text>
-    <text x="66" y="15" fill="#010101" fill-opacity=".3">bot</text><text x="66" y="14">bot</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="28" viewBox="0 0 160 28" role="img" aria-label="Lichess: @ircaemnsu">
+  <rect width="160" height="28" rx="6" fill="#0f1115" stroke="#2a2f3a" stroke-width="1" />
+  <rect x="1" y="1" width="66" height="26" rx="5" fill="#1b1f27" />
+  <rect x="62" y="1" width="5" height="26" fill="#1b1f27" />
+  <text x="34" y="18" fill="#a1a8b8" font-family="-apple-system,BlinkMacSystemFont,&#39;Segoe UI&#39;,Helvetica,Arial,sans-serif" font-size="11" font-weight="600" text-anchor="middle">LICHESS</text>
+  <text x="113" y="18" fill="#f3f4f6" font-family="-apple-system,BlinkMacSystemFont,&#39;Segoe UI&#39;,Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">@ircaemnsu</text>
 </svg>
